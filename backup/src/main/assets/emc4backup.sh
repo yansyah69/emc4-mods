@@ -14,9 +14,11 @@
 
 set -eu
 
-ENGINE_VERSION="1.0.0"
+ENGINE_VERSION="1.0.5"
 SELF_PKG="id.yans.emc4backup"
 FS_ROOT="${EMC4_FS_ROOT:-}"
+PATH="/system/bin:/system/xbin:/vendor/bin:/product/bin:${PATH:-}"
+export PATH
 
 if [ -n "$FS_ROOT" ]; then
   DATA_CE="$FS_ROOT/data/user/0"
@@ -90,20 +92,87 @@ force_stop() {
   fi
 }
 
+is_numeric_uid() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+uid_from_packages_list() {
+  local _pkg _list
+  _pkg="$1"
+  for _list in /data/system/packages.list /data/system/packages.list.bak; do
+    [ -r "$_list" ] || continue
+    awk -v pkg="$_pkg" '$1 == pkg && $2 ~ /^[0-9]+$/ { print $2; exit }' "$_list" 2>/dev/null
+    return 0
+  done
+}
+
+uid_from_pm() {
+  local _pkg
+  _pkg="$1"
+  pm list packages -U 2>/dev/null | awk -v pkg="$_pkg" '
+    $1 == "package:" pkg {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^uid:[0-9]+/) {
+          sub(/^uid:/, "", $i)
+          split($i, parts, ",")
+          print parts[1]
+          exit
+        }
+      }
+    }
+  '
+}
+
+uid_from_dumpsys() {
+  local _pkg _dump _uid
+  _pkg="$1"
+  _dump="$(dumpsys package "$_pkg" 2>/dev/null || true)"
+  _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*userId=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*appId=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  fi
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*uid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  fi
+  printf '%s' "$_uid"
+}
+
+uid_from_dir() {
+  local _path _uid
+  _path="$1"
+  [ -d "$_path" ] || return 0
+  _uid="$(stat -c '%u' "$_path" 2>/dev/null || true)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(ls -ldn "$_path" 2>/dev/null | awk '{print $3; exit}')"
+  fi
+  printf '%s' "$_uid"
+}
+
 pkg_uid() {
   local _pkg _uid
   _pkg="$1"
   _uid=""
-  if [ -d "$DATA_CE/$_pkg" ]; then
-    _uid="$(stat -c '%u' "$DATA_CE/$_pkg" 2>/dev/null || true)"
+  if android_mode; then
+    _uid="$(uid_from_packages_list "$_pkg")"
+    if ! is_numeric_uid "$_uid"; then
+      _uid="$(uid_from_pm "$_pkg")"
+    fi
+    if ! is_numeric_uid "$_uid"; then
+      _uid="$(uid_from_dumpsys "$_pkg")"
+    fi
   fi
-  if [ -z "$_uid" ] && android_mode; then
-    _uid="$(dumpsys package "$_pkg" 2>/dev/null | awk -F= '/userId=/{print $2; exit}' | awk '{print $1}')"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(uid_from_dir "$DATA_CE/$_pkg")"
   fi
-  if [ -z "$_uid" ] && [ -d "$DATA_DE/$_pkg" ]; then
-    _uid="$(stat -c '%u' "$DATA_DE/$_pkg" 2>/dev/null || true)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(uid_from_dir "$DATA_DE/$_pkg")"
   fi
-  printf '%s' "$_uid"
+  if is_numeric_uid "$_uid"; then
+    printf '%s' "$_uid"
+  fi
 }
 
 dir_kb() {
@@ -252,54 +321,222 @@ fix_media_owner() {
   fi
 }
 
+package_installed() {
+  local _pkg
+  _pkg="$1"
+  if pm path "$_pkg" >/dev/null 2>&1; then
+    return 0
+  fi
+  pm list packages "$_pkg" 2>/dev/null | grep -qx "package:${_pkg}"
+}
+
+apk_count() {
+  local _dir _apk _count
+  _dir="$1"
+  _count=0
+  for _apk in "$_dir"/*.apk; do
+    [ -f "$_apk" ] || continue
+    _count=$((_count + 1))
+  done
+  printf '%s' "$_count"
+}
+
 copy_apks() {
-  local _pkg _dest _apk _base
+  local _pkg _dest _apk _base _paths
   _pkg="$1"
   _dest="$2"
   mkdir -p "$_dest/apk"
   if android_mode; then
-    pm path "$_pkg" 2>/dev/null | sed 's/^package://' | while IFS= read -r _apk; do
+    _paths="$_dest/apk/.paths"
+    pm path "$_pkg" 2>/dev/null | sed 's/^package://' > "$_paths" || true
+    while IFS= read -r _apk; do
+      [ -n "$_apk" ] || continue
       [ -f "$_apk" ] || continue
       _base="$(basename "$_apk")"
-      cp -f "$_apk" "$_dest/apk/$_base"
-    done
+      cp -f "$_apk" "$_dest/apk/$_base" || return 1
+    done < "$_paths"
+    rm -f "$_paths"
   else
     if [ -d "$APP_ROOT/$_pkg" ]; then
       cp -f "$APP_ROOT/$_pkg/"*.apk "$_dest/apk/" 2>/dev/null || true
     fi
   fi
+  [ "$(apk_count "$_dest/apk")" -gt 0 ]
+}
+
+install_output_ok() {
+  local _out
+  _out="$1"
+  case "$_out" in
+    *"Unknown command"*|*"Failure"*|*"INSTALL_FAILED"*|*"Error:"*|*"Exception"*)
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+run_install_cmd() {
+  local _out
+  if _out="$("$@" 2>&1)" && install_output_ok "$_out"; then
+    printf '%s' "$_out"
+    return 0
+  fi
+  printf '%s' "$_out"
+  return 1
+}
+
+parse_session_id() {
+  printf '%s\n' "$1" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1
+}
+
+apk_split_name() {
+  local _base
+  _base="$(basename "$1")"
+  printf '%s' "${_base%.apk}"
+}
+
+abandon_session() {
+  local _session
+  _session="$1"
+  [ -n "$_session" ] || return 0
+  cmd package install-abandon "$_session" >/dev/null 2>&1 || \
+    pm install-abandon "$_session" >/dev/null 2>&1 || true
+}
+
+install_via_session() {
+  local _stage _apk _base _size _session _out _create
+  _stage="$1"
+  _session=""
+  _create=""
+
+  if _create="$(run_install_cmd cmd package install-create -r -d -g --user 0)"; then
+    :
+  elif _create="$(run_install_cmd cmd package install-create -r -d -g)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -d -g --user 0)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -d -g)"; then
+    :
+  elif _create="$(run_install_cmd cmd package install-create -r -g)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -g)"; then
+    :
+  else
+    printf '%s\n' "$_create" >&2
+    return 1
+  fi
+
+  _session="$(parse_session_id "$_create")"
+  if [ -z "$_session" ]; then
+    printf 'Sesi install tidak dibuat: %s\n' "$_create" >&2
+    return 1
+  fi
+
+  for _apk in "$_stage"/*.apk; do
+    [ -f "$_apk" ] || continue
+    _base="$(apk_split_name "$_apk")"
+    _size="$(wc -c < "$_apk" | tr -d ' \n')"
+    if _out="$(run_install_cmd cmd package install-write -S "$_size" "$_session" "$_base" "$_apk")"; then
+      continue
+    fi
+    if _out="$(run_install_cmd pm install-write -S "$_size" "$_session" "$_base" "$_apk")"; then
+      continue
+    fi
+    printf '%s\n' "$_out" >&2
+    abandon_session "$_session"
+    return 1
+  done
+
+  if _out="$(run_install_cmd cmd package install-commit "$_session")"; then
+    return 0
+  fi
+  if _out="$(run_install_cmd pm install-commit "$_session")"; then
+    return 0
+  fi
+  printf '%s\n' "$_out" >&2
+  abandon_session "$_session"
+  return 1
+}
+
+install_staged_apks() {
+  local _count _ordered _out
+  _count="$1"
+  _ordered="$2"
+
+  if [ "$_count" -eq 1 ]; then
+    if _out="$(run_install_cmd pm install -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd cmd package install -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd pm install -r -d -g $_ordered)"; then
+      return 0
+    fi
+  else
+    # Beberapa ROM, termasuk HyperOS tertentu, menolak `pm install-multiple`.
+    if _out="$(run_install_cmd cmd package install-multiple -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd cmd package install-multiple -r -d -g $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd pm install-multiple -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+  fi
+
+  install_via_session "$3"
 }
 
 install_apks() {
-  local _pkg _src _apk_dir _apk_list _count _apk
+  local _pkg _src _apk_dir _stage _apk _base _count _ordered
   _pkg="$1"
   _src="$2"
   _apk_dir="$_src/apk"
-  [ -d "$_apk_dir" ] || return 0
 
   if ! android_mode; then
     mkdir -p "$APP_ROOT/$_pkg" "$DATA_CE/$_pkg"
-    cp -f "$_apk_dir/"*.apk "$APP_ROOT/$_pkg/" 2>/dev/null || true
+    if [ -d "$_apk_dir" ]; then
+      cp -f "$_apk_dir/"*.apk "$APP_ROOT/$_pkg/" 2>/dev/null || true
+    fi
     return 0
   fi
 
-  if pm path "$_pkg" >/dev/null 2>&1; then
+  if package_installed "$_pkg"; then
     return 0
   fi
 
-  _apk_list=""
-  _count=0
+  _count="$(apk_count "$_apk_dir")"
+  if [ "$_count" -le 0 ]; then
+    printf 'APK cadangan tidak ada untuk %s\n' "$_pkg" >&2
+    return 1
+  fi
+
+  # Package manager sering menolak APK yang dibaca langsung dari /data/media.
+  _stage="/data/local/tmp/emc4backup_apk_${_pkg}"
+  rm -rf "$_stage"
+  mkdir -p "$_stage"
+  _ordered=""
+  if [ -f "$_apk_dir/base.apk" ]; then
+    cp -f "$_apk_dir/base.apk" "$_stage/base.apk"
+    _ordered="$_stage/base.apk"
+  fi
   for _apk in "$_apk_dir"/*.apk; do
     [ -f "$_apk" ] || continue
-    _apk_list="$_apk_list $_apk"
-    _count=$((_count + 1))
+    _base="$(basename "$_apk")"
+    [ "$_base" = "base.apk" ] && continue
+    cp -f "$_apk" "$_stage/$_base"
+    _ordered="$_ordered $_stage/$_base"
   done
-  [ "$_count" -gt 0 ] || return 1
-  if [ "$_count" -eq 1 ]; then
-    pm install -r -g $_apk_list >/dev/null
-  else
-    pm install-multiple -r -g $_apk_list >/dev/null
+  chmod 0644 "$_stage/"*.apk 2>/dev/null || true
+
+  if ! install_staged_apks "$_count" "$_ordered" "$_stage"; then
+    rm -rf "$_stage"
+    return 1
   fi
+  rm -rf "$_stage"
+  package_installed "$_pkg"
 }
 
 save_permissions() {
@@ -410,7 +647,7 @@ do_backup() {
 
   progress 10 100 "$_pkg" "apk"
   if has_flag "$_flags" apk; then
-    copy_apks "$_pkg" "$_partial"
+    copy_apks "$_pkg" "$_partial" || fail "$_pkg" "apk_copy_failed"
   fi
 
   _exclude_cache=1
@@ -495,7 +732,9 @@ do_restore() {
   _ext="$(archive_ext "$_compressor")"
 
   progress 0 100 "$_pkg" "install"
-  install_apks "$_pkg" "$_src" || fail "$_pkg" "install_failed"
+  if ! install_apks "$_pkg" "$_src"; then
+    fail "$_pkg" "install_failed"
+  fi
 
   if android_mode; then
     _i=0
@@ -509,7 +748,9 @@ do_restore() {
   fi
 
   _uid="$(pkg_uid "$_pkg")"
-  [ -n "$_uid" ] || fail "$_pkg" "uid_missing"
+  if ! is_numeric_uid "$_uid"; then
+    fail "$_pkg" "uid_missing pm=$(pm path "$_pkg" >/dev/null 2>&1 && printf yes || printf no)"
+  fi
 
   force_stop "$_pkg"
 

@@ -18,12 +18,15 @@ Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** 
 5. **Phase B & C Ready**:
    - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
 
-## EMC4 Backup (`:backup`, v1.0.0)
+## EMC4 Backup (`:backup`, v1.0.6)
 
 Aplikasi root ARM64 untuk cadangan dan pemulihan data aplikasi secara penuh, dengan UI MIUIX bergaya HyperOS.
 
 - Backup/restore cepat: mode **Kilat** (tar tanpa kompresi) dan **Turbo** (zstd/lz4/gzip).
 - Menyimpan data CE/DE, APK, Android/data, OBB, dan media agar sesi login aplikasi tetap ada setelah restore di perangkat yang sama.
+- Notifikasi progres menampilkan aplikasi yang sedang diproses, lengkap dengan logo.
+- Tab Log mencatat setiap backup, restore, dan error.
+- Dialog konfirmasi restore memakai NavigationEventDispatcher Activity, jadi tidak force close saat dibuka.
 - Aplikasi dihentikan dulu, lalu UID, izin runtime, dan konteks SELinux dikembalikan.
 - Arsip lokal di `/data/media/0/EMC4Backup`. Tidak ada unggahan data.
 - Setelah factory reset, aplikasi yang terikat Android Keystore tetap bisa meminta masuk ulang karena kunci perangkat ikut hilang.

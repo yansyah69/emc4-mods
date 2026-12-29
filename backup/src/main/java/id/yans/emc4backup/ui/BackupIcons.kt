@@ -57,6 +57,28 @@ object BackupIcons {
         }.build()
     }
 
+    val Log: ImageVector by lazy {
+        ImageVector.Builder("Log", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(5f, 4.2f)
+                horizontalLineTo(19f)
+                verticalLineTo(6.4f)
+                horizontalLineTo(5f)
+                close()
+                moveTo(5f, 10.9f)
+                horizontalLineTo(19f)
+                verticalLineTo(13.1f)
+                horizontalLineTo(5f)
+                close()
+                moveTo(5f, 17.6f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(19.8f)
+                horizontalLineTo(5f)
+                close()
+            }
+        }.build()
+    }
+
     val Settings: ImageVector by lazy {
         ImageVector.Builder("Settings", 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.White)) {

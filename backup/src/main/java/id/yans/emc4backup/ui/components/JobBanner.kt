@@ -2,15 +2,19 @@ package id.yans.emc4backup.ui.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.yans.emc4backup.data.JobProgress
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -26,7 +30,16 @@ fun JobBanner(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        insideMargin = PaddingValues(16.dp)
+        insideMargin = PaddingValues(16.dp),
+        colors = CardDefaults.defaultColors(
+            color = if (progress.running) {
+                MiuixTheme.colorScheme.primaryContainer
+            } else if (progress.failCount > 0) {
+                MiuixTheme.colorScheme.errorContainer
+            } else {
+                MiuixTheme.colorScheme.surfaceContainer
+            }
+        )
     ) {
         Text(
             text = progress.title.ifBlank { if (progress.running) "Sedang berjalan" else "Selesai" },
@@ -34,17 +47,27 @@ fun JobBanner(
         )
         Spacer(Modifier.height(6.dp))
         if (progress.running) {
-            Text(
-                text = buildString {
-                    append(progress.packageName.ifBlank { "Menyiapkan" })
-                    if (progress.stage.isNotBlank()) append(" · ${progress.stage}")
-                    if (progress.total > 0) append(" · ${progress.current}/${progress.total}")
-                },
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.body2
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (progress.packageName.isNotBlank()) {
+                    AppIcon(
+                        packageName = progress.packageName,
+                        labelHint = progress.displayName(),
+                        size = 36.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = buildString {
+                        append(progress.displayName().ifBlank { "Menyiapkan" })
+                        if (progress.stage.isNotBlank()) append(" · ${progress.stage}")
+                        if (progress.total > 0) append(" · ${progress.current}/${progress.total}")
+                    },
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2
+                )
+            }
             Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(progress = progress.percent.coerceIn(0f, 1f))
+            LinearProgressIndicator(progress = progress.safePercent())
         } else {
             Text(
                 text = "Berhasil ${progress.successCount} · Gagal ${progress.failCount}",
@@ -53,7 +76,7 @@ fun JobBanner(
             )
             if (!progress.error.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(progress.error, color = MiuixTheme.colorScheme.error)
+                Text(progress.error ?: "", color = MiuixTheme.colorScheme.error)
             }
             Spacer(Modifier.height(8.dp))
             TextButton(text = "Tutup", onClick = onDismiss)

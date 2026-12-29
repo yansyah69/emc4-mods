@@ -1,6 +1,7 @@
 package id.yans.emc4backup.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,26 @@ object BackupEngine {
             path.startsWith("/sdcard/") ||
             path.startsWith("/storage/emulated/") ||
             path.startsWith("/data/adb/")
+    }
+
+    fun isSafeArchivePath(path: String): Boolean {
+        if (!isSafeBackupRoot(path)) return false
+        return path.contains("/EMC4Backup/")
+    }
+
+    fun appLabel(context: Context, packageName: String): String {
+        return try {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            pm.getApplicationLabel(info)?.toString()?.ifBlank { packageName } ?: packageName
+        } catch (_: Exception) {
+            packageName
+        }
     }
 
     suspend fun ensureEngine(context: Context): Boolean = withContext(Dispatchers.IO) {
@@ -97,18 +118,72 @@ object BackupEngine {
         packages: List<String>,
         settings: BackupSettings
     ) = withContext(Dispatchers.IO) {
+        try {
+            runBackupInternal(context, packages, settings)
+        } catch (e: Exception) {
+            AppLog.crash(e)
+            failJob("backup", "Backup terhenti: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    suspend fun runRestore(
+        context: Context,
+        archivePath: String,
+        packages: List<String>,
+        settings: BackupSettings
+    ) = withContext(Dispatchers.IO) {
+        try {
+            runRestoreInternal(context, archivePath, packages, settings)
+        } catch (e: Exception) {
+            AppLog.crash(e)
+            failJob("restore", "Restore terhenti: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    suspend fun deleteArchive(context: Context, archive: BackupArchive): Boolean = withContext(Dispatchers.IO) {
+        if (!isSafeArchivePath(archive.path) && !archive.path.contains("/EMC4Backup/")) {
+            AppLog.warn("delete", message = "Path arsip ditolak: ${archive.path}")
+            return@withContext false
+        }
+        if (!ensureEngine(context)) return@withContext false
+        val res = RootShell.exec(
+            "sh ${RootShell.shellQuote(ENGINE_PATH)} delete ${RootShell.shellQuote(archive.path)}",
+            timeoutMs = 20000L
+        )
+        val ok = res.isSuccess && res.stdout.contains("OK delete")
+        if (ok) {
+            AppLog.info("delete", message = "Arsip ${archive.id} dihapus.")
+        } else {
+            AppLog.error("delete", message = "Gagal menghapus ${archive.id}: ${res.stderr.ifBlank { res.stdout }}")
+        }
+        ok
+    }
+
+    fun resetProgress() {
+        _progress.value = JobProgress()
+    }
+
+    fun failStart(action: String, message: String) {
+        failJob(action, message)
+    }
+
+    private suspend fun runBackupInternal(
+        context: Context,
+        packages: List<String>,
+        settings: BackupSettings
+    ) {
         val safePkgs = packages.filter(::isSafePackage).distinct()
         if (safePkgs.isEmpty()) {
-            _progress.value = JobProgress(finished = true, error = "Tidak ada aplikasi valid.")
-            return@withContext
+            failJob("backup", "Tidak ada aplikasi valid.")
+            return
         }
         if (!isSafeBackupRoot(settings.backupRoot)) {
-            _progress.value = JobProgress(finished = true, error = "Lokasi cadangan tidak valid.")
-            return@withContext
+            failJob("backup", "Lokasi cadangan tidak valid.")
+            return
         }
         if (!ensureEngine(context)) {
-            _progress.value = JobProgress(finished = true, error = "Engine backup gagal dipasang.")
-            return@withContext
+            failJob("backup", "Engine backup gagal dipasang.")
+            return
         }
 
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -120,24 +195,30 @@ object BackupEngine {
         var fail = 0
         val logs = mutableListOf<String>()
         val appsJson = JSONArray()
+        AppLog.info("backup", message = "Mulai backup ${safePkgs.size} aplikasi ke $archiveId")
         publish(
             running = true,
+            action = "backup",
             title = "Mencadangkan ${safePkgs.size} aplikasi",
             total = safePkgs.size,
             log = logs
         )
 
         safePkgs.forEachIndexed { index, pkg ->
+            val label = appLabel(context, pkg)
             publish(
                 running = true,
+                action = "backup",
                 title = "Mencadangkan ${safePkgs.size} aplikasi",
                 packageName = pkg,
+                packageLabel = label,
                 stage = "mulai",
-                current = index,
+                current = index + 1,
                 total = safePkgs.size,
                 percent = index.toFloat() / safePkgs.size.toFloat(),
                 log = logs
             )
+            AppLog.info("backup", pkg, label, "Mulai ${index + 1}/${safePkgs.size}")
             val cmd = "sh ${RootShell.shellQuote(ENGINE_PATH)} backup " +
                 "${RootShell.shellQuote(pkg)} ${RootShell.shellQuote(archivePath)} " +
                 "${RootShell.shellQuote(settings.speedMode.id)} " +
@@ -145,134 +226,161 @@ object BackupEngine {
             var ok = false
             var bytes = 0L
             val result = RootShell.stream(cmd, timeoutMs = 30 * 60 * 1000L) { line ->
-                parseProgress(line, index, safePkgs.size)
+                parseProgress(line, index, safePkgs.size, label)
                 if (line.startsWith("OK $pkg")) {
                     ok = true
                     bytes = line.substringAfterLast(' ').toLongOrNull() ?: 0L
                 }
                 if (line.startsWith("FAIL ")) {
-                    logs += line
+                    synchronized(logs) { logs += line }
+                    AppLog.error("backup", pkg, label, line)
                 }
             }
             if (ok && result.exitCode == 0) {
                 success++
-                logs += "OK $pkg"
+                val line = "OK $label"
+                synchronized(logs) { logs += line }
+                AppLog.info("backup", pkg, label, "Selesai · $bytes byte")
                 appsJson.put(
                     JSONObject()
                         .put("package", pkg)
+                        .put("label", label)
                         .put("bytes", bytes)
                 )
             } else {
                 fail++
-                logs += "Gagal $pkg: ${result.stderr.ifBlank { result.stdout }.ifBlank { "error" }}"
+                val detail = result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
+                val line = "Gagal $label: $detail"
+                synchronized(logs) { logs += line }
+                AppLog.error("backup", pkg, label, detail)
             }
         }
 
         val manifest = JSONObject()
             .put("id", archiveId)
             .put("created_at", System.currentTimeMillis() / 1000L)
-            .put("engine", "1.0.0")
+            .put("engine", "1.0.5")
             .put("abi", "arm64-v8a")
             .put("mode", settings.speedMode.id)
             .put("flags", settings.flags.toEngineFlags())
             .put("apps", appsJson)
-        writeRootFile("$archivePath/manifest.json", manifest.toString(2))
+        RootShell.writeFile("$archivePath/manifest.json", manifest.toString(2))
 
+        val summary = "Backup selesai. Berhasil $success, gagal $fail."
+        AppLog.info("backup", message = summary)
         _progress.value = JobProgress(
             running = false,
             finished = true,
+            action = "backup",
             title = "Backup selesai",
             current = safePkgs.size,
             total = safePkgs.size,
             percent = 1f,
-            log = logs.takeLast(40),
+            log = synchronized(logs) { logs.takeLast(40) },
             successCount = success,
             failCount = fail,
             error = if (fail > 0) "$fail aplikasi gagal dicadangkan" else null
         )
     }
 
-    suspend fun runRestore(
+    private suspend fun runRestoreInternal(
         context: Context,
-        archive: BackupArchive,
+        archivePath: String,
         packages: List<String>,
         settings: BackupSettings
-    ) = withContext(Dispatchers.IO) {
-        val safePkgs = packages.filter(::isSafePackage).distinct()
-        if (safePkgs.isEmpty()) {
-            _progress.value = JobProgress(finished = true, error = "Tidak ada aplikasi valid.")
-            return@withContext
+    ) {
+        if (!isSafeArchivePath(archivePath) && !isSafeBackupRoot(archivePath)) {
+            failJob("restore", "Path arsip tidak valid.")
+            return
         }
         if (!ensureEngine(context)) {
-            _progress.value = JobProgress(finished = true, error = "Engine backup gagal dipasang.")
-            return@withContext
+            failJob("restore", "Engine backup gagal dipasang.")
+            return
         }
 
+        val archive = readArchive(archivePath)
+        val requested = packages.filter(::isSafePackage).distinct().ifEmpty {
+            archive?.apps?.map { it.packageName }?.filter(::isSafePackage).orEmpty()
+        }
+        if (requested.isEmpty()) {
+            failJob("restore", "Tidak ada aplikasi valid di arsip ini.")
+            return
+        }
+
+        val flags = archiveFlags(archivePath).ifBlank { settings.flags.toEngineFlags() }
         var success = 0
         var fail = 0
         val logs = mutableListOf<String>()
+        AppLog.info("restore", message = "Mulai restore ${requested.size} aplikasi dari ${archive?.id ?: archivePath}")
         publish(
             running = true,
-            title = "Memulihkan ${safePkgs.size} aplikasi",
-            total = safePkgs.size,
+            action = "restore",
+            title = "Memulihkan ${requested.size} aplikasi",
+            total = requested.size,
             log = logs
         )
 
-        safePkgs.forEachIndexed { index, pkg ->
+        requested.forEachIndexed { index, pkg ->
+            val label = archive?.apps?.firstOrNull { it.packageName == pkg }?.label
+                ?.ifBlank { null }
+                ?: appLabel(context, pkg)
             publish(
                 running = true,
-                title = "Memulihkan ${safePkgs.size} aplikasi",
+                action = "restore",
+                title = "Memulihkan ${requested.size} aplikasi",
                 packageName = pkg,
+                packageLabel = label,
                 stage = "mulai",
-                current = index,
-                total = safePkgs.size,
-                percent = index.toFloat() / safePkgs.size.toFloat(),
+                current = index + 1,
+                total = requested.size,
+                percent = index.toFloat() / requested.size.toFloat(),
                 log = logs
             )
+            AppLog.info("restore", pkg, label, "Mulai ${index + 1}/${requested.size}")
             val cmd = "sh ${RootShell.shellQuote(ENGINE_PATH)} restore " +
-                "${RootShell.shellQuote(pkg)} ${RootShell.shellQuote(archive.path)} " +
-                "${RootShell.shellQuote(settings.flags.toEngineFlags())}"
+                "${RootShell.shellQuote(pkg)} ${RootShell.shellQuote(archivePath)} " +
+                "${RootShell.shellQuote(flags)}"
             var ok = false
             val result = RootShell.stream(cmd, timeoutMs = 30 * 60 * 1000L) { line ->
-                parseProgress(line, index, safePkgs.size)
+                parseProgress(line, index, requested.size, label)
                 if (line.startsWith("OK $pkg")) ok = true
-                if (line.startsWith("FAIL ")) logs += line
+                if (line.startsWith("FAIL ")) {
+                    synchronized(logs) { logs += line }
+                }
             }
             if (ok && result.exitCode == 0) {
                 success++
-                logs += "OK $pkg"
+                synchronized(logs) { logs += "OK $label" }
+                AppLog.info("restore", pkg, label, "Selesai")
             } else {
                 fail++
-                logs += "Gagal $pkg: ${result.stderr.ifBlank { result.stdout }.ifBlank { "error" }}"
+                val failLine = result.stdout.lineSequence().lastOrNull { it.startsWith("FAIL ") }
+                val detail = when {
+                    failLine != null && result.stderr.isNotBlank() ->
+                        "$failLine · ${result.stderr.lineSequence().first { it.isNotBlank() }}"
+                    failLine != null -> failLine
+                    else -> result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
+                }
+                synchronized(logs) { logs += "Gagal $label: $detail" }
+                AppLog.error("restore", pkg, label, detail)
             }
         }
 
+        val summary = "Restore selesai. Berhasil $success, gagal $fail."
+        AppLog.info("restore", message = summary)
         _progress.value = JobProgress(
             running = false,
             finished = true,
+            action = "restore",
             title = "Restore selesai",
-            current = safePkgs.size,
-            total = safePkgs.size,
+            current = requested.size,
+            total = requested.size,
             percent = 1f,
-            log = logs.takeLast(40),
+            log = synchronized(logs) { logs.takeLast(40) },
             successCount = success,
             failCount = fail,
             error = if (fail > 0) "$fail aplikasi gagal dipulihkan" else null
         )
-    }
-
-    suspend fun deleteArchive(context: Context, archive: BackupArchive): Boolean = withContext(Dispatchers.IO) {
-        if (!archive.path.contains("/EMC4Backup/")) return@withContext false
-        if (!ensureEngine(context)) return@withContext false
-        val res = RootShell.exec(
-            "sh ${RootShell.shellQuote(ENGINE_PATH)} delete ${RootShell.shellQuote(archive.path)}",
-            timeoutMs = 20000L
-        )
-        res.isSuccess && res.stdout.contains("OK delete")
-    }
-
-    fun resetProgress() {
-        _progress.value = JobProgress()
     }
 
     private suspend fun readArchive(path: String): BackupArchive? {
@@ -285,10 +393,12 @@ object BackupEngine {
                 for (i in 0 until appsJson.length()) {
                     val item = appsJson.optJSONObject(i) ?: continue
                     val pkg = item.optString("package")
+                    if (pkg.isBlank()) continue
                     val meta = readMeta("$path/$pkg/meta.json")
                     add(
                         ArchiveApp(
                             packageName = pkg,
+                            label = item.optString("label").ifBlank { pkg },
                             bytes = item.optLong("bytes", meta?.bytes ?: 0L),
                             createdAt = meta?.createdAt ?: obj.optLong("created_at", 0L),
                             flags = meta?.flags.orEmpty(),
@@ -303,10 +413,22 @@ object BackupEngine {
                 createdAt = obj.optLong("created_at", 0L),
                 appCount = apps.size,
                 bytes = apps.sumOf { it.bytes },
-                apps = apps
+                apps = apps,
+                flags = obj.optString("flags")
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.warn("archive", message = "Manifest tidak terbaca di $path: ${e.message ?: "error"}")
             null
+        }
+    }
+
+    private suspend fun archiveFlags(path: String): String {
+        val raw = RootShell.exec("cat ${RootShell.shellQuote("$path/manifest.json")} 2>/dev/null", 5000L)
+        if (!raw.isSuccess || raw.stdout.isBlank()) return ""
+        return try {
+            JSONObject(raw.stdout).optString("flags")
+        } catch (_: Exception) {
+            ""
         }
     }
 
@@ -333,22 +455,7 @@ object BackupEngine {
         }
     }
 
-    private suspend fun writeRootFile(path: String, content: String): Boolean {
-        val tmp = "$path.tmp"
-        val cmd = "cat > ${RootShell.shellQuote(tmp)} && mv ${RootShell.shellQuote(tmp)} ${RootShell.shellQuote(path)}"
-        return try {
-            val process = ProcessBuilder("su", "-c", cmd).start()
-            process.outputStream.use { os ->
-                os.write(content.toByteArray(Charsets.UTF_8))
-                os.flush()
-            }
-            process.waitFor() == 0
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun parseProgress(line: String, index: Int, total: Int) {
+    private fun parseProgress(line: String, index: Int, total: Int, label: String) {
         if (!line.startsWith("PROGRESS ")) return
         val parts = line.split(' ', limit = 5)
         if (parts.size < 5) return
@@ -357,11 +464,15 @@ object BackupEngine {
         val pkg = parts[3]
         val stage = parts[4]
         val local = if (max <= 0f) 0f else (step / max).coerceIn(0f, 1f)
-        val overall = ((index + local) / total.toFloat()).coerceIn(0f, 1f)
+        val safeTotal = total.coerceAtLeast(1)
+        val overall = ((index + local) / safeTotal.toFloat()).let {
+            if (it.isNaN() || it.isInfinite()) 0f else it.coerceIn(0f, 1f)
+        }
         val current = _progress.value
         _progress.value = current.copy(
             running = true,
             packageName = pkg,
+            packageLabel = label.ifBlank { current.packageLabel },
             stage = stage,
             current = index + 1,
             total = total,
@@ -371,23 +482,38 @@ object BackupEngine {
 
     private fun publish(
         running: Boolean,
+        action: String,
         title: String,
         packageName: String = "",
+        packageLabel: String = "",
         stage: String = "",
         current: Int = 0,
         total: Int = 0,
         percent: Float = 0f,
         log: List<String>
     ) {
+        val snapshot = synchronized(log) { log.takeLast(40) }
         _progress.value = JobProgress(
             running = running,
+            action = action,
             title = title,
             packageName = packageName,
+            packageLabel = packageLabel,
             stage = stage,
             current = current,
             total = total,
             percent = percent,
-            log = log.takeLast(40)
+            log = snapshot
+        )
+    }
+
+    private fun failJob(action: String, message: String) {
+        AppLog.error(action, message = message)
+        _progress.value = JobProgress(
+            finished = true,
+            action = action,
+            title = if (action == "restore") "Restore gagal" else "Backup gagal",
+            error = message
         )
     }
 

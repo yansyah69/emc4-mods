@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 data class ShellResult(
     val exitCode: Int,
@@ -40,29 +41,111 @@ object RootShell {
                 .start()
             val stdout = StringBuilder()
             val stderr = StringBuilder()
-            val outThread = Thread {
-                process.inputStream.bufferedReader().use { reader ->
-                    readLines(reader) { line ->
-                        stdout.append(line).append('\n')
+            val outThread = thread(name = "emc4-su-out", isDaemon = true) {
+                drain(process.inputStream.bufferedReader(), stdout) { line ->
+                    try {
                         onLine(line)
+                    } catch (e: Exception) {
+                        synchronized(stderr) {
+                            stderr.append("callback: ").append(e.message ?: e.javaClass.simpleName).append('\n')
+                        }
+                        AppLog.error("shell", message = "Callback output gagal: ${e.message ?: e.javaClass.simpleName}")
                     }
                 }
             }
-            val errThread = Thread {
-                process.errorStream.bufferedReader().use { reader ->
-                    readLines(reader) { line ->
-                        stderr.append(line).append('\n')
-                    }
-                }
+            val errThread = thread(name = "emc4-su-err", isDaemon = true) {
+                drain(process.errorStream.bufferedReader(), stderr, null)
             }
-            outThread.start()
-            errThread.start()
             val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 outThread.join(1000)
                 errThread.join(1000)
                 return@withContext ShellResult(-1, stdout.toString().trim(), "Command timed out")
+            }
+            outThread.join(4000)
+            errThread.join(4000)
+            ShellResult(process.exitValue(), stdout.toString().trim(), stderr.toString().trim())
+        } catch (e: Exception) {
+            AppLog.error("shell", message = e.message ?: "Root execution error")
+            ShellResult(-1, "", e.message ?: "Root execution error")
+        }
+    }
+
+    suspend fun installEngine(scriptBytes: ByteArray, destPath: String): Boolean =
+        withContext(Dispatchers.IO) {
+            var tmp: File? = null
+            try {
+                tmp = File.createTempFile("emc4backup", ".sh")
+                tmp.writeBytes(scriptBytes)
+                val cmd = "mkdir -p ${shellQuote(File(destPath).parent ?: "/data/local/tmp")} && " +
+                    "cat > ${shellQuote(destPath)} && chmod 0755 ${shellQuote(destPath)}"
+                val process = ProcessBuilder("su", "-c", cmd).start()
+                val drainOut = thread(isDaemon = true) { process.inputStream.bufferedReader().readText() }
+                val drainErr = thread(isDaemon = true) { process.errorStream.bufferedReader().readText() }
+                process.outputStream.use { os ->
+                    tmp.inputStream().use { input -> input.copyTo(os) }
+                    os.flush()
+                }
+                val finished = process.waitFor(8000L, TimeUnit.MILLISECONDS)
+                drainOut.join(1000)
+                drainErr.join(1000)
+                if (!finished) {
+                    process.destroyForcibly()
+                    return@withContext false
+                }
+                process.exitValue() == 0
+            } catch (e: Exception) {
+                AppLog.error("engine", message = "Gagal memasang engine: ${e.message ?: "error"}")
+                false
+            } finally {
+                tmp?.delete()
+            }
+        }
+
+    suspend fun writeFile(path: String, content: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val tmp = "$path.tmp"
+                val cmd = "cat > ${shellQuote(tmp)} && mv ${shellQuote(tmp)} ${shellQuote(path)}"
+                val process = ProcessBuilder("su", "-c", cmd).start()
+                val drainOut = thread(isDaemon = true) { process.inputStream.bufferedReader().readText() }
+                val drainErr = thread(isDaemon = true) { process.errorStream.bufferedReader().readText() }
+                process.outputStream.use { os ->
+                    os.write(content.toByteArray(Charsets.UTF_8))
+                    os.flush()
+                }
+                val finished = process.waitFor(8000L, TimeUnit.MILLISECONDS)
+                drainOut.join(1000)
+                drainErr.join(1000)
+                if (!finished) {
+                    process.destroyForcibly()
+                    return@withContext false
+                }
+                process.exitValue() == 0
+            } catch (e: Exception) {
+                AppLog.error("shell", message = "Gagal menulis $path: ${e.message ?: "error"}")
+                false
+            }
+        }
+
+    private fun runProcess(args: Array<String>, timeoutMs: Long): ShellResult {
+        return try {
+            val process = ProcessBuilder(*args).start()
+            val stdout = StringBuilder()
+            val stderr = StringBuilder()
+            val outThread = thread(isDaemon = true) {
+                drain(process.inputStream.bufferedReader(), stdout, null)
+            }
+            val errThread = thread(isDaemon = true) {
+                drain(process.errorStream.bufferedReader(), stderr, null)
+            }
+            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                outThread.join(1000)
+                errThread.join(1000)
+                return ShellResult(-1, stdout.toString().trim(), "Command timed out")
             }
             outThread.join(2000)
             errThread.join(2000)
@@ -72,50 +155,19 @@ object RootShell {
         }
     }
 
-    suspend fun installEngine(scriptBytes: ByteArray, destPath: String): Boolean =
-        withContext(Dispatchers.IO) {
-            try {
-                val tmp = File.createTempFile("emc4backup", ".sh")
-                tmp.writeBytes(scriptBytes)
-                val cmd = "mkdir -p ${shellQuote(File(destPath).parent ?: "/data/local/tmp")} && " +
-                    "cat > ${shellQuote(destPath)} && chmod 0755 ${shellQuote(destPath)}"
-                val process = ProcessBuilder("su", "-c", cmd).start()
-                process.outputStream.use { os ->
-                    tmp.inputStream().use { input -> input.copyTo(os) }
-                    os.flush()
+    private fun drain(
+        reader: BufferedReader,
+        sink: StringBuilder,
+        onLine: ((String) -> Unit)?
+    ) {
+        reader.use {
+            while (true) {
+                val line = it.readLine() ?: break
+                synchronized(sink) {
+                    sink.append(line).append('\n')
                 }
-                tmp.delete()
-                val finished = process.waitFor(8000L, TimeUnit.MILLISECONDS)
-                if (!finished) {
-                    process.destroyForcibly()
-                    return@withContext false
-                }
-                process.exitValue() == 0
-            } catch (_: Exception) {
-                false
+                onLine?.invoke(line)
             }
-        }
-
-    private fun runProcess(args: Array<String>, timeoutMs: Long): ShellResult {
-        return try {
-            val process = ProcessBuilder(*args).start()
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return ShellResult(-1, "", "Command timed out")
-            }
-            val out = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            val err = process.errorStream.bufferedReader().use { it.readText() }.trim()
-            ShellResult(process.exitValue(), out, err)
-        } catch (e: Exception) {
-            ShellResult(-1, "", e.message ?: "Root execution error")
-        }
-    }
-
-    private fun readLines(reader: BufferedReader, onLine: (String) -> Unit) {
-        while (true) {
-            val line = reader.readLine() ?: break
-            onLine(line)
         }
     }
 }

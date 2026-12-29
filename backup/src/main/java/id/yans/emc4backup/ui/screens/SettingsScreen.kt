@@ -20,9 +20,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
 fun SettingsScreen(
@@ -47,20 +47,24 @@ fun SettingsScreen(
         ) {
             item { SmallTitle(text = "Mode kecepatan") }
             item {
-                SpeedCard(
-                    selected = settings.speedMode == SpeedMode.KILAT,
-                    title = SpeedMode.KILAT.label,
-                    summary = SpeedMode.KILAT.summary,
-                    onClick = { onChange(settings.copy(speedMode = SpeedMode.KILAT)) }
-                )
-            }
-            item {
-                SpeedCard(
-                    selected = settings.speedMode == SpeedMode.TURBO,
-                    title = SpeedMode.TURBO.label,
-                    summary = SpeedMode.TURBO.summary,
-                    onClick = { onChange(settings.copy(speedMode = SpeedMode.TURBO)) }
-                )
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    RadioButtonPreference(
+                        title = SpeedMode.KILAT.label,
+                        selected = settings.speedMode == SpeedMode.KILAT,
+                        onClick = { onChange(settings.copy(speedMode = SpeedMode.KILAT)) },
+                        summary = SpeedMode.KILAT.summary
+                    )
+                    RadioButtonPreference(
+                        title = SpeedMode.TURBO.label,
+                        selected = settings.speedMode == SpeedMode.TURBO,
+                        onClick = { onChange(settings.copy(speedMode = SpeedMode.TURBO)) },
+                        summary = SpeedMode.TURBO.summary
+                    )
+                }
             }
 
             item { SmallTitle(text = "Cakupan data") }
@@ -140,7 +144,7 @@ fun SettingsScreen(
                         style = MiuixTheme.textStyles.body2
                     )
                     Text(
-                        text = "Engine ${probe.engine.ifBlank { "1.0.0" }} · ARM64",
+                        text = "Engine ${probe.engine.ifBlank { "1.0.5" }} · ARM64 · UI 1.0.6",
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         style = MiuixTheme.textStyles.body2
                     )
@@ -153,35 +157,5 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SpeedCard(
-    selected: Boolean,
-    title: String,
-    summary: String,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        insideMargin = PaddingValues(16.dp),
-        pressFeedbackType = PressFeedbackType.Sink,
-        showIndication = true,
-        onClick = onClick
-    ) {
-        Text(
-            text = if (selected) "$title  ·  aktif" else title,
-            style = MiuixTheme.textStyles.title3,
-            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = summary,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.body2
-        )
     }
 }

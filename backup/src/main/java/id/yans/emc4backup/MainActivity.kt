@@ -18,12 +18,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.yans.emc4backup.data.AppCatalog
+import id.yans.emc4backup.data.AppLog
 import id.yans.emc4backup.data.BackupArchive
 import id.yans.emc4backup.data.BackupEngine
 import id.yans.emc4backup.data.BackupPrefs
@@ -35,11 +39,15 @@ import id.yans.emc4backup.ui.BackupIcons
 import id.yans.emc4backup.ui.screens.AppsScreen
 import id.yans.emc4backup.ui.screens.ArchiveScreen
 import id.yans.emc4backup.ui.screens.HomeScreen
+import id.yans.emc4backup.ui.screens.LogScreen
 import id.yans.emc4backup.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Badge
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -53,12 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        requestNotifyPermission()
         setContent {
             val controller = remember {
                 ThemeController(
@@ -66,9 +69,22 @@ class MainActivity : ComponentActivity() {
                     keyColor = Color(0xFF3482FF)
                 )
             }
-            MiuixTheme(controller = controller) {
-                BackupRoot()
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides (this as NavigationEventDispatcherOwner)
+            ) {
+                MiuixTheme(controller = controller) {
+                    BackupRoot(onNeedNotifyPermission = { requestNotifyPermission() })
+                }
             }
+        }
+    }
+
+    private fun requestNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }
@@ -77,11 +93,12 @@ private enum class BackupTab(val label: String) {
     HOME("Beranda"),
     APPS("Aplikasi"),
     ARCHIVE("Arsip"),
+    LOG("Log"),
     SETTINGS("Setelan")
 }
 
 @Composable
-private fun BackupRoot() {
+private fun BackupRoot(onNeedNotifyPermission: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
@@ -91,6 +108,7 @@ private fun BackupRoot() {
     var archives by remember { mutableStateOf<List<BackupArchive>>(emptyList()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val progress by BackupEngine.progress.collectAsStateWithLifecycle()
+    val logs by AppLog.entries.collectAsStateWithLifecycle()
 
     fun persist(next: BackupSettings) {
         settings = next
@@ -112,6 +130,7 @@ private fun BackupRoot() {
     LaunchedEffect(progress.finished, progress.running) {
         if (progress.finished && !progress.running) {
             archives = BackupEngine.listArchives(settings.backupRoot)
+            apps = AppCatalog.load(context, settings.flags.includeSystemApps)
         }
     }
 
@@ -119,18 +138,39 @@ private fun BackupRoot() {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            NavigationBar {
+            FloatingNavigationBar(
+                horizontalOutSidePadding = 16.dp,
+                cornerRadius = 28.dp
+            ) {
                 tabs.forEachIndexed { index, item ->
-                    NavigationBarItem(
+                    FloatingNavigationBarItem(
                         selected = tab == index,
                         onClick = { tab = index },
                         icon = when (item) {
                             BackupTab.HOME -> BackupIcons.Home
                             BackupTab.APPS -> BackupIcons.Apps
                             BackupTab.ARCHIVE -> BackupIcons.Archive
+                            BackupTab.LOG -> BackupIcons.Log
                             BackupTab.SETTINGS -> BackupIcons.Settings
                         },
-                        label = item.label
+                        label = item.label,
+                        badge = when {
+                            item == BackupTab.APPS && selected.isNotEmpty() -> {
+                                {
+                                    Badge {
+                                        Text(if (selected.size > 99) "99+" else selected.size.toString())
+                                    }
+                                }
+                            }
+                            item == BackupTab.ARCHIVE && archives.isNotEmpty() -> {
+                                {
+                                    Badge {
+                                        Text(if (archives.size > 99) "99+" else archives.size.toString())
+                                    }
+                                }
+                            }
+                            else -> null
+                        }
                     )
                 }
             }
@@ -165,6 +205,7 @@ private fun BackupRoot() {
                 onClear = { selected = emptySet() },
                 onBackup = {
                     if (selected.isNotEmpty() && !progress.running) {
+                        onNeedNotifyPermission()
                         BackupJobService.startBackup(context, selected.toList())
                     }
                 }
@@ -176,6 +217,7 @@ private fun BackupRoot() {
                 progress = progress,
                 onRestore = { archive, packages ->
                     if (!progress.running) {
+                        onNeedNotifyPermission()
                         BackupJobService.startRestore(context, archive.path, packages)
                     }
                 },
@@ -186,6 +228,10 @@ private fun BackupRoot() {
                     }
                 },
                 onRefresh = { refresh() }
+            )
+            BackupTab.LOG -> LogScreen(
+                modifier = contentModifier,
+                entries = logs
             )
             BackupTab.SETTINGS -> SettingsScreen(
                 modifier = contentModifier,
