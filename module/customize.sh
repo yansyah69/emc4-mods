@@ -12,11 +12,11 @@ print_line() {
 }
 
 print_line "========================================"
-print_line "       Emc-4 Mods v1.0.0-stage1         "
+print_line "       Emc-4 Mods v2.0.0-phaseA         "
 print_line "   POCO F7 (onyx) · HyperOS 4 Native    "
 print_line "========================================"
 print_line "- Memasang Emc4Mods.apk (system_ext/priv-app)"
-print_line "- Menyiapkan daemon native emc4modsd"
+print_line "- Menyiapkan daemon native emc4modsd (IPC + Per-App Thermal)"
 
 mkdir -p /data/adb/emc4_mods
 
@@ -30,4 +30,4 @@ else
   chmod 0644 "$MODPATH/system/system_ext/etc/permissions/privapp-permissions-emc4mods.xml" 2>/dev/null || true
 fi
 
-print_line "- Selesai! Reboot perangkat untuk mengaktifkan Emc-4 Mods."
+print_line "- Selesai! Reboot perangkat untuk mengaktifkan Emc-4 Mods Phase A."
