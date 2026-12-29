@@ -17,7 +17,25 @@ data class EmcConfig(
     val monetStyle: String = "tonal",
     val hiddenStoragePaths: List<String> = emptyList(),
     val hiddenStorageTargetApps: List<String> = emptyList(),
-    val hmaTargetApps: List<String> = emptyList()
+    val hmaTargetApps: List<String> = emptyList(),
+    val corepatchEnabled: Boolean = true,
+    val disableFlagSecure: Boolean = false,
+    val disableFlagSecureApps: List<String> = emptyList(),
+    val hidePrivacyDot: Boolean = false,
+    val deviceSpoofEnabled: Boolean = false,
+    val deviceSpoofBrand: String = "",
+    val deviceSpoofManufacturer: String = "",
+    val deviceSpoofModel: String = "",
+    val deviceSpoofDevice: String = "",
+    val deviceSpoofFingerprint: String = "",
+    val deviceSpoofTargetApps: List<String> = emptyList(),
+    val strongIntegrityEnabled: Boolean = false,
+    val fuseHideEnabled: Boolean = false,
+    val hmaEnabled: Boolean = false,
+    val hyperislandGlow: Boolean = false,
+    val hyperislandMedia: Boolean = false,
+    val hyperislandCharging: Boolean = false,
+    val mediaProgressStyle: Boolean = false
 ) {
     fun toJson(): String {
         val obj = JSONObject()
@@ -45,6 +63,24 @@ data class EmcConfig(
         obj.put("hidden_storage_paths", JSONArray(hiddenStoragePaths.distinct()))
         obj.put("hidden_storage_target_apps", JSONArray(hiddenStorageTargetApps.distinct().sorted()))
         obj.put("hma_target_apps", JSONArray(hmaTargetApps.distinct().sorted()))
+        obj.put("corepatch_enabled", corepatchEnabled)
+        obj.put("disable_flag_secure", disableFlagSecure)
+        obj.put("disable_flag_secure_apps", JSONArray(disableFlagSecureApps.distinct().sorted()))
+        obj.put("hide_privacy_dot", hidePrivacyDot)
+        obj.put("device_spoof_enabled", deviceSpoofEnabled)
+        obj.put("device_spoof_brand", deviceSpoofBrand.trim())
+        obj.put("device_spoof_manufacturer", deviceSpoofManufacturer.trim())
+        obj.put("device_spoof_model", deviceSpoofModel.trim())
+        obj.put("device_spoof_device", deviceSpoofDevice.trim())
+        obj.put("device_spoof_fingerprint", deviceSpoofFingerprint.trim())
+        obj.put("device_spoof_target_apps", JSONArray(deviceSpoofTargetApps.distinct().sorted()))
+        obj.put("strong_integrity_enabled", strongIntegrityEnabled)
+        obj.put("fuse_hide_enabled", fuseHideEnabled)
+        obj.put("hma_enabled", hmaEnabled)
+        obj.put("hyperisland_glow", hyperislandGlow)
+        obj.put("hyperisland_media", hyperislandMedia)
+        obj.put("hyperisland_charging", hyperislandCharging)
+        obj.put("media_progress_style", mediaProgressStyle)
         return obj.toString(2) + "\n"
     }
 
@@ -91,7 +127,25 @@ data class EmcConfig(
                     monetStyle = obj.optString("monet_style", "tonal").ifBlank { "tonal" },
                     hiddenStoragePaths = readStringList(obj, "hidden_storage_paths"),
                     hiddenStorageTargetApps = readStringList(obj, "hidden_storage_target_apps"),
-                    hmaTargetApps = readStringList(obj, "hma_target_apps")
+                    hmaTargetApps = readStringList(obj, "hma_target_apps"),
+                    corepatchEnabled = obj.optBoolean("corepatch_enabled", true),
+                    disableFlagSecure = obj.optBoolean("disable_flag_secure", false),
+                    disableFlagSecureApps = readStringList(obj, "disable_flag_secure_apps"),
+                    hidePrivacyDot = obj.optBoolean("hide_privacy_dot", false),
+                    deviceSpoofEnabled = obj.optBoolean("device_spoof_enabled", false),
+                    deviceSpoofBrand = obj.optString("device_spoof_brand", ""),
+                    deviceSpoofManufacturer = obj.optString("device_spoof_manufacturer", ""),
+                    deviceSpoofModel = obj.optString("device_spoof_model", ""),
+                    deviceSpoofDevice = obj.optString("device_spoof_device", ""),
+                    deviceSpoofFingerprint = obj.optString("device_spoof_fingerprint", ""),
+                    deviceSpoofTargetApps = readStringList(obj, "device_spoof_target_apps"),
+                    strongIntegrityEnabled = obj.optBoolean("strong_integrity_enabled", false),
+                    fuseHideEnabled = obj.optBoolean("fuse_hide_enabled", false),
+                    hmaEnabled = obj.optBoolean("hma_enabled", false),
+                    hyperislandGlow = obj.optBoolean("hyperisland_glow", false),
+                    hyperislandMedia = obj.optBoolean("hyperisland_media", false),
+                    hyperislandCharging = obj.optBoolean("hyperisland_charging", false),
+                    mediaProgressStyle = obj.optBoolean("media_progress_style", false)
                 )
             } catch (_: Exception) {
                 EmcConfig()

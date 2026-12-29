@@ -1,10 +1,11 @@
-; Emc-4 Mods v2.0.0-phaseA — SELinux CIL policy snippet for HyperOS 4 (system_ext_sepolicy.cil)
-; Merge cleanly into system_ext/etc/selinux/system_ext_sepolicy.cil (and rebuild precompiled_sepolicy in Phase B/C)
+; Emc-4 Mods v2.1.0-phaseBC — SELinux CIL snippet for HyperOS 4
+; Append to system_ext/etc/selinux/system_ext_sepolicy.cil, then rebuild
+; odm/etc/selinux/precompiled_sepolicy (policy v30). Do not leave a permissive domain.
 
 (type emc4modsd)
 (roletype object_r emc4modsd)
-(typeattribute emc4modsd_attr)
 (typeattributeset domain (emc4modsd))
+(typeattributeset coredomain (emc4modsd))
 (typeattributeset mlstrustedsubject (emc4modsd))
 
 (type emc4modsd_exec)
@@ -19,16 +20,94 @@
 (typeattributeset data_file_type (emc4_data_file))
 (typeattributeset mlstrustedobject (emc4_data_file))
 
-; Permissive domain for Phase A hardware sysfs bringup on Enforcing ROMs
-(permissive emc4modsd)
-
-; Allow init to transition to emc4modsd
+; init → native ELF /system_ext/bin/emc4modsd (emc4modsd_exec)
 (typetransition init emc4modsd_exec process emc4modsd)
 (allow init emc4modsd_exec (file (read getattr map execute open)))
-(allow init emc4modsd (process (transition)))
+(allow init emc4modsd (process (transition siginh rlimitinh)))
+(dontaudit init emc4modsd (process (noatsecure)))
 
-; Allow Emc4Mods priv-app (priv_app / system_app) to communicate via /data/system/emc4_mods/ without su
+; Native entry stays in emc4modsd, then execs /system/bin/sh without a domain hop.
+(allow emc4modsd emc4modsd_exec (file (read getattr map execute open entrypoint)))
+(allow emc4modsd shell_exec (file (read getattr map execute open execute_no_trans)))
+(allow emc4modsd toolbox_exec (file (read getattr map execute open execute_no_trans)))
+(allow emc4modsd system_file (file (read getattr map execute open execute_no_trans)))
+(allow emc4modsd system_file (dir (search getattr open read)))
+(allow emc4modsd system_file (lnk_file (read getattr)))
+(allow emc4modsd system_lib_file (file (read getattr map execute open)))
+(allow emc4modsd system_lib_file (dir (search getattr open read)))
+
+; IPC directory /data/system/emc4_mods
+(allow emc4modsd emc4_data_file (dir (create read write add_name remove_name search getattr setattr open)))
+(allow emc4modsd emc4_data_file (file (create read write append open getattr setattr unlink rename map)))
+(allow emc4modsd system_data_file (dir (search getattr open read write add_name)))
+(allow emc4modsd system_data_file (file (getattr)))
+
+; Relabel helper used by init.emc4mods.rc
+(allow emc4modsd self (capability (dac_override dac_read_search chown fowner fsetid sys_nice)))
+(allow emc4modsd self (process (fork sigchld sigkill signal getsched setsched)))
+(allow emc4modsd self (fd (use)))
+(allow emc4modsd self (fifo_file (read write getattr open ioctl)))
+(allow emc4modsd self (unix_stream_socket (create connect bind listen accept read write getattr getopt setopt shutdown)))
+(allow emc4modsd self (unix_dgram_socket (create connect bind read write getattr getopt setopt)))
+(allow emc4modsd self (tcp_socket (create)))
+(allow emc4modsd self (udp_socket (create)))
+
+; sysfs used by charging / thermal / DRM FPS
+(allow emc4modsd sysfs (dir (search read open getattr)))
+(allow emc4modsd sysfs (file (read write open getattr setattr)))
+(allow emc4modsd sysfs (lnk_file (read getattr)))
+(allow emc4modsd sysfs_batteryinfo (dir (search read open getattr)))
+(allow emc4modsd sysfs_batteryinfo (file (read write open getattr setattr)))
+(allow emc4modsd sysfs_thermal (dir (search read open getattr)))
+(allow emc4modsd sysfs_thermal (file (read write open getattr setattr)))
+(allow emc4modsd sysfs_power (dir (search read open getattr)))
+(allow emc4modsd sysfs_power (file (read write open getattr setattr)))
+(allow emc4modsd vendor_sysfs_battery (dir (search read open getattr)))
+(allow emc4modsd vendor_sysfs_battery (file (read write open getattr setattr)))
+(allow emc4modsd vendor_sysfs_battery_supply (dir (search read open getattr)))
+(allow emc4modsd vendor_sysfs_battery_supply (file (read write open getattr setattr)))
+(allow emc4modsd vendor_sysfs_xm_power (dir (search read open getattr)))
+(allow emc4modsd vendor_sysfs_xm_power (file (read write open getattr setattr)))
+
+(allow emc4modsd proc (dir (search getattr open read)))
+(allow emc4modsd proc (file (read getattr open)))
+(allow emc4modsd proc (lnk_file (read getattr)))
+(allow emc4modsd device (dir (search getattr open read)))
+(allow emc4modsd null_device (chr_file (read write open getattr)))
+(allow emc4modsd zero_device (chr_file (read write open getattr)))
+(allow emc4modsd random_device (chr_file (read open getattr)))
+
+; dumpsys / settings / getprop
+(allow emc4modsd servicemanager (binder (call)))
+(allow emc4modsd system_server (binder (call transfer)))
+(allow system_server emc4modsd (binder (call transfer)))
+(allow emc4modsd system_server (fd (use)))
+(allow emc4modsd property_socket (sock_file (write)))
+(allow emc4modsd init (unix_stream_socket (connectto)))
+(allow emc4modsd system_prop (property_service (set)))
+(allow emc4modsd default_prop (property_service (set)))
+(allow emc4modsd exported_system_prop (file (read getattr map open)))
+(allow emc4modsd system_prop (file (read getattr map open)))
+(allow emc4modsd default_prop (file (read getattr map open)))
+
+; App, framework, SystemUI, and hooked processes read config / hooks.prop
 (allow priv_app emc4_data_file (dir (search getattr open read write add_name remove_name)))
-(allow priv_app emc4_data_file (file (create getattr setattr open read write append unlink rename)))
+(allow priv_app emc4_data_file (file (create getattr setattr open read write append unlink rename map)))
 (allow system_app emc4_data_file (dir (search getattr open read write add_name remove_name)))
-(allow system_app emc4_data_file (file (create getattr setattr open read write append unlink rename)))
+(allow system_app emc4_data_file (file (create getattr setattr open read write append unlink rename map)))
+(allow platform_app emc4_data_file (dir (search getattr open read)))
+(allow platform_app emc4_data_file (file (getattr open read map)))
+(allow system_server emc4_data_file (dir (search getattr open read)))
+(allow system_server emc4_data_file (file (getattr open read map)))
+(allow untrusted_app emc4_data_file (dir (search getattr open read)))
+(allow untrusted_app emc4_data_file (file (getattr open read map)))
+(allow untrusted_app_all emc4_data_file (dir (search getattr open read)))
+(allow untrusted_app_all emc4_data_file (file (getattr open read map)))
+(allow isolated_app emc4_data_file (dir (search getattr)))
+(allow appdomain emc4_data_file (dir (search getattr open read)))
+(allow appdomain emc4_data_file (file (getattr open read map)))
+
+; Processes that load libemc4native.so from system_ext/lib64
+(allow appdomain system_lib_file (file (read getattr map execute open)))
+(allow system_server system_lib_file (file (read getattr map execute open)))
+(allow platform_app system_lib_file (file (read getattr map execute open)))

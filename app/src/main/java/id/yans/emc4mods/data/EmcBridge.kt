@@ -197,4 +197,26 @@ object EmcBridge {
         val escaped = clean.replace("'", "'\\''")
         RootShell.exec("mkdir -p '$KSU_DIR' && printf '%s\n' '$escaped' >> '$KSU_DIR/$CMD_QUEUE_NAME'").isSuccess
     }
+
+    suspend fun importKeybox(rawXml: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = rawXml.trim()
+        if (clean.isEmpty() || !clean.contains("AndroidAttestation") && !clean.contains("Keybox") && !clean.contains("PrivateKey")) {
+            return@withContext false
+        }
+        if (isRootlessDirUsable()) {
+            try {
+                val target = File(ROOTLESS_DIR, KEYBOX_NAME)
+                val tmp = File(ROOTLESS_DIR, "$KEYBOX_NAME.tmp")
+                tmp.writeText(clean)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(clean)
+                    tmp.delete()
+                }
+                return@withContext true
+            } catch (_: Exception) {
+                // Fall through to KSU fallback.
+            }
+        }
+        RootShell.writeFile("$KSU_DIR/$KEYBOX_NAME", clean)
+    }
 }

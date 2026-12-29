@@ -1,6 +1,6 @@
 id=emc4_mods
 name=Emc-4 Mods
-version=v2.0.0-phaseA
-versionCode=200
+version=v2.1.0-phaseBC
+versionCode=210
 author=yansyah69
-description=Rootless-ready native HyperOS 4 control suite for POCO F7 (onyx) — Phase A
+description=Rootless-ready native HyperOS 4 control suite for POCO F7 (onyx) — Phase B/C

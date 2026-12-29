@@ -12,8 +12,8 @@ android {
         applicationId = "id.yans.emc4mods"
         minSdk = 33
         targetSdk = 35
-        versionCode = 200
-        versionName = "2.0.0-phaseA"
+        versionCode = 210
+        versionName = "2.1.0-phaseBC"
 
         vectorDrawables {
             useSupportLibrary = true

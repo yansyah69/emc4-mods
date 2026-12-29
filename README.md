@@ -1,17 +1,26 @@
-# Emc-4 Mods — Phase A (v2.0.0-phaseA)
+# Emc-4 Mods — Phase B/C (v2.1.0-phaseBC)
 
-Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** with 90W HyperCharge Turbo support.
+Rootless native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)**.
 
-## What's New in Phase A (`v2.0.0-phaseA`)
+## What's New in Phase B/C (`v2.1.0-phaseBC`)
 
-1. **Original Compact Carbon-Cyan-Amber UI**:
-   - Distinct dark-carbon canvas (`#07090D`), crisp bordered cards (`#10151E` / `#1D2636`), Electric Cyan (`#06B6D4`) & Warm Amber (`#F59E0B`) accents, compact top bar with live mode + temp badges, and sleek docked bottom navigation bar.
-   - Zero text-list collisions: every row enforces weighted text columns, `maxLines`, and `TextOverflow.Ellipsis`.
-2. **100% Rootless Inside-ROM Architecture (DNA Ready)**:
-   - `init.emc4mods.rc` launches `/system_ext/xbin/emc4modsd` as `root` on boot and exposes `/data/system/emc4_mods/` (`status.json`, `config.json`, `cmd.queue`) to `Emc4Mods` priv-app without `su`.
-   - Automatic fallback to KernelSU/Magisk module mode (`/data/adb/emc4_mods/`) for rapid testing before ROM repack.
-3. **Working Per-App Thermal Game Profile**:
-   - Configure `Stock` / `Balanced` / `Gaming` / `Extreme` per installed app via searchable modal; `emc4modsd` automatically applies the app's thermal profile when foregrounded and restores the global profile on exit.
-4. **90W HyperCharge Control, Bypass Charging, Unlock 120 FPS, Disable Thermal Dimming, Monet Color Engine (Rootless IPC), & FPS Monitor Overlay**.
-5. **Phase B & C Ready**:
-   - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
+1. **Daemon path + native entry**: `/system_ext/bin/emc4modsd` is an ARM64 ELF so init `seclabel u:r:emc4modsd:s0` works. The control loop stays in `emc4modsd.sh`.
+2. **SELinux**: `coredomain`, `emc4_data_file` writes, sysfs rules, init transitions. Permissive domain removed. Append lines for `system_ext_file_contexts` (`/system_ext/...`) and `system_ext_fs_config` (`system_ext/...`).
+3. **CorePatch** in `services.jar` / `framework.jar` so re-signed Settings and MiuiSystemUI can install. The supplied APKs already fail v3 digest checks.
+4. **Settings homepage**: `res/xml/settings_headers.xml` header `Emc-4 Mods` with a real id, launching `id.yans.emc4mods.MainActivity`.
+5. **Native hook engine**: `libemc4native.so` + `emc4.Emc4Bootstrap` loaded from `Instrumentation.callApplicationOnCreate` / `SystemServer`. Features: HMA, device spoof (Java + `__system_property_get`), FLAG_SECURE, FuseHide best-effort, keybox slot, Privacy Dot, HyperIsland toggles.
+6. **Compact Carbon-Cyan-Amber UI** kept; Phase B/C toggles live in the existing tabs.
+
+## Install
+
+Inside-ROM DNA steps (Indonesian/English): [`rom/DNA_INSTALL_GUIDE.txt`](rom/DNA_INSTALL_GUIDE.txt).
+
+Strong Integrity is **not** claimed without a real `keybox.xml`. MediaProvider FUSE filtering is a follow-up.
+
+## Build
+
+```bash
+./scripts/build_native.sh
+gradle :app:assembleRelease
+./scripts/package_module.sh app/build/outputs/apk/release/app-release.apk v2.1.0-phaseBC
+```

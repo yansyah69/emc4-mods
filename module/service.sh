@@ -36,7 +36,14 @@ if [ ! -f "$CONFIG_FILE" ]; then
   "monet_style": "tonal",
   "hidden_storage_paths": [],
   "hidden_storage_target_apps": [],
-  "hma_target_apps": []
+  "hma_target_apps": [],
+  "corepatch_enabled": true,
+  "disable_flag_secure": false,
+  "hide_privacy_dot": false,
+  "device_spoof_enabled": false,
+  "strong_integrity_enabled": false,
+  "fuse_hide_enabled": false,
+  "hma_enabled": false
 }
 EOF
   chmod 0644 "$CONFIG_FILE"
@@ -53,6 +60,9 @@ if [ -f "$PID_FILE" ]; then
   fi
 fi
 
-if [ -x "$MODDIR/bin/emc4modsd" ]; then
+if [ -x "$MODDIR/bin/emc4modsd.bin" ]; then
+  EMC4_DATA_DIR="$DATA_DIR" EMC4_SCRIPT="$MODDIR/bin/emc4modsd.sh" \
+    "$MODDIR/bin/emc4modsd.bin" >> "$LOG_FILE" 2>&1 &
+elif [ -x "$MODDIR/bin/emc4modsd" ]; then
   EMC4_DATA_DIR="$DATA_DIR" "$MODDIR/bin/emc4modsd" >> "$LOG_FILE" 2>&1 &
 fi
