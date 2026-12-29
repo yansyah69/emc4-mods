@@ -259,7 +259,7 @@ object BackupEngine {
         val manifest = JSONObject()
             .put("id", archiveId)
             .put("created_at", System.currentTimeMillis() / 1000L)
-            .put("engine", "1.0.1")
+            .put("engine", "1.0.4")
             .put("abi", "arm64-v8a")
             .put("mode", settings.speedMode.id)
             .put("flags", settings.flags.toEngineFlags())
@@ -354,8 +354,13 @@ object BackupEngine {
                 AppLog.info("restore", pkg, label, "Selesai")
             } else {
                 fail++
-                val detail = result.stdout.lineSequence().lastOrNull { it.startsWith("FAIL ") }
-                    ?: result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
+                val failLine = result.stdout.lineSequence().lastOrNull { it.startsWith("FAIL ") }
+                val detail = when {
+                    failLine != null && result.stderr.isNotBlank() ->
+                        "$failLine · ${result.stderr.lineSequence().first { it.isNotBlank() }}"
+                    failLine != null -> failLine
+                    else -> result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
+                }
                 synchronized(logs) { logs += "Gagal $label: $detail" }
                 AppLog.error("restore", pkg, label, detail)
             }

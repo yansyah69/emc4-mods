@@ -14,7 +14,7 @@
 
 set -eu
 
-ENGINE_VERSION="1.0.3"
+ENGINE_VERSION="1.0.4"
 SELF_PKG="id.yans.emc4backup"
 FS_ROOT="${EMC4_FS_ROOT:-}"
 PATH="/system/bin:/system/xbin:/vendor/bin:/product/bin:${PATH:-}"
@@ -321,54 +321,106 @@ fix_media_owner() {
   fi
 }
 
+package_installed() {
+  local _pkg
+  _pkg="$1"
+  if pm path "$_pkg" >/dev/null 2>&1; then
+    return 0
+  fi
+  pm list packages "$_pkg" 2>/dev/null | grep -qx "package:${_pkg}"
+}
+
+apk_count() {
+  local _dir _apk _count
+  _dir="$1"
+  _count=0
+  for _apk in "$_dir"/*.apk; do
+    [ -f "$_apk" ] || continue
+    _count=$((_count + 1))
+  done
+  printf '%s' "$_count"
+}
+
 copy_apks() {
-  local _pkg _dest _apk _base
+  local _pkg _dest _apk _base _paths
   _pkg="$1"
   _dest="$2"
   mkdir -p "$_dest/apk"
   if android_mode; then
-    pm path "$_pkg" 2>/dev/null | sed 's/^package://' | while IFS= read -r _apk; do
+    _paths="$_dest/apk/.paths"
+    pm path "$_pkg" 2>/dev/null | sed 's/^package://' > "$_paths" || true
+    while IFS= read -r _apk; do
+      [ -n "$_apk" ] || continue
       [ -f "$_apk" ] || continue
       _base="$(basename "$_apk")"
-      cp -f "$_apk" "$_dest/apk/$_base"
-    done
+      cp -f "$_apk" "$_dest/apk/$_base" || return 1
+    done < "$_paths"
+    rm -f "$_paths"
   else
     if [ -d "$APP_ROOT/$_pkg" ]; then
       cp -f "$APP_ROOT/$_pkg/"*.apk "$_dest/apk/" 2>/dev/null || true
     fi
   fi
+  [ "$(apk_count "$_dest/apk")" -gt 0 ]
 }
 
 install_apks() {
-  local _pkg _src _apk_dir _apk_list _count _apk
+  local _pkg _src _apk_dir _stage _apk _base _count _out _ordered
   _pkg="$1"
   _src="$2"
   _apk_dir="$_src/apk"
-  [ -d "$_apk_dir" ] || return 0
 
   if ! android_mode; then
     mkdir -p "$APP_ROOT/$_pkg" "$DATA_CE/$_pkg"
-    cp -f "$_apk_dir/"*.apk "$APP_ROOT/$_pkg/" 2>/dev/null || true
+    if [ -d "$_apk_dir" ]; then
+      cp -f "$_apk_dir/"*.apk "$APP_ROOT/$_pkg/" 2>/dev/null || true
+    fi
     return 0
   fi
 
-  if pm path "$_pkg" >/dev/null 2>&1; then
+  if package_installed "$_pkg"; then
     return 0
   fi
 
-  _apk_list=""
-  _count=0
+  _count="$(apk_count "$_apk_dir")"
+  if [ "$_count" -le 0 ]; then
+    printf 'APK cadangan tidak ada untuk %s\n' "$_pkg" >&2
+    return 1
+  fi
+
+  # Package manager sering menolak APK yang dibaca langsung dari /data/media.
+  _stage="/data/local/tmp/emc4backup_apk_${_pkg}"
+  rm -rf "$_stage"
+  mkdir -p "$_stage"
+  _ordered=""
+  if [ -f "$_apk_dir/base.apk" ]; then
+    cp -f "$_apk_dir/base.apk" "$_stage/base.apk"
+    _ordered="$_stage/base.apk"
+  fi
   for _apk in "$_apk_dir"/*.apk; do
     [ -f "$_apk" ] || continue
-    _apk_list="$_apk_list $_apk"
-    _count=$((_count + 1))
+    _base="$(basename "$_apk")"
+    [ "$_base" = "base.apk" ] && continue
+    cp -f "$_apk" "$_stage/$_base"
+    _ordered="$_ordered $_stage/$_base"
   done
-  [ "$_count" -gt 0 ] || return 1
+  chmod 0644 "$_stage/"*.apk 2>/dev/null || true
+
   if [ "$_count" -eq 1 ]; then
-    pm install -r -g $_apk_list >/dev/null
+    if ! _out="$(pm install -r -d -g --user 0 $_ordered 2>&1)"; then
+      printf '%s\n' "$_out" >&2
+      rm -rf "$_stage"
+      return 1
+    fi
   else
-    pm install-multiple -r -g $_apk_list >/dev/null
+    if ! _out="$(pm install-multiple -r -d -g --user 0 $_ordered 2>&1)"; then
+      printf '%s\n' "$_out" >&2
+      rm -rf "$_stage"
+      return 1
+    fi
   fi
+  rm -rf "$_stage"
+  package_installed "$_pkg"
 }
 
 save_permissions() {
@@ -479,7 +531,7 @@ do_backup() {
 
   progress 10 100 "$_pkg" "apk"
   if has_flag "$_flags" apk; then
-    copy_apks "$_pkg" "$_partial"
+    copy_apks "$_pkg" "$_partial" || fail "$_pkg" "apk_copy_failed"
   fi
 
   _exclude_cache=1
@@ -564,7 +616,9 @@ do_restore() {
   _ext="$(archive_ext "$_compressor")"
 
   progress 0 100 "$_pkg" "install"
-  install_apks "$_pkg" "$_src" || fail "$_pkg" "install_failed"
+  if ! install_apks "$_pkg" "$_src"; then
+    fail "$_pkg" "install_failed"
+  fi
 
   if android_mode; then
     _i=0
