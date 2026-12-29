@@ -14,7 +14,7 @@
 
 set -eu
 
-ENGINE_VERSION="1.0.4"
+ENGINE_VERSION="1.0.5"
 SELF_PKG="id.yans.emc4backup"
 FS_ROOT="${EMC4_FS_ROOT:-}"
 PATH="/system/bin:/system/xbin:/vendor/bin:/product/bin:${PATH:-}"
@@ -364,8 +364,133 @@ copy_apks() {
   [ "$(apk_count "$_dest/apk")" -gt 0 ]
 }
 
+install_output_ok() {
+  local _out
+  _out="$1"
+  case "$_out" in
+    *"Unknown command"*|*"Failure"*|*"INSTALL_FAILED"*|*"Error:"*|*"Exception"*)
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+run_install_cmd() {
+  local _out
+  if _out="$("$@" 2>&1)" && install_output_ok "$_out"; then
+    printf '%s' "$_out"
+    return 0
+  fi
+  printf '%s' "$_out"
+  return 1
+}
+
+parse_session_id() {
+  printf '%s\n' "$1" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1
+}
+
+apk_split_name() {
+  local _base
+  _base="$(basename "$1")"
+  printf '%s' "${_base%.apk}"
+}
+
+abandon_session() {
+  local _session
+  _session="$1"
+  [ -n "$_session" ] || return 0
+  cmd package install-abandon "$_session" >/dev/null 2>&1 || \
+    pm install-abandon "$_session" >/dev/null 2>&1 || true
+}
+
+install_via_session() {
+  local _stage _apk _base _size _session _out _create
+  _stage="$1"
+  _session=""
+  _create=""
+
+  if _create="$(run_install_cmd cmd package install-create -r -d -g --user 0)"; then
+    :
+  elif _create="$(run_install_cmd cmd package install-create -r -d -g)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -d -g --user 0)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -d -g)"; then
+    :
+  elif _create="$(run_install_cmd cmd package install-create -r -g)"; then
+    :
+  elif _create="$(run_install_cmd pm install-create -r -g)"; then
+    :
+  else
+    printf '%s\n' "$_create" >&2
+    return 1
+  fi
+
+  _session="$(parse_session_id "$_create")"
+  if [ -z "$_session" ]; then
+    printf 'Sesi install tidak dibuat: %s\n' "$_create" >&2
+    return 1
+  fi
+
+  for _apk in "$_stage"/*.apk; do
+    [ -f "$_apk" ] || continue
+    _base="$(apk_split_name "$_apk")"
+    _size="$(wc -c < "$_apk" | tr -d ' \n')"
+    if _out="$(run_install_cmd cmd package install-write -S "$_size" "$_session" "$_base" "$_apk")"; then
+      continue
+    fi
+    if _out="$(run_install_cmd pm install-write -S "$_size" "$_session" "$_base" "$_apk")"; then
+      continue
+    fi
+    printf '%s\n' "$_out" >&2
+    abandon_session "$_session"
+    return 1
+  done
+
+  if _out="$(run_install_cmd cmd package install-commit "$_session")"; then
+    return 0
+  fi
+  if _out="$(run_install_cmd pm install-commit "$_session")"; then
+    return 0
+  fi
+  printf '%s\n' "$_out" >&2
+  abandon_session "$_session"
+  return 1
+}
+
+install_staged_apks() {
+  local _count _ordered _out
+  _count="$1"
+  _ordered="$2"
+
+  if [ "$_count" -eq 1 ]; then
+    if _out="$(run_install_cmd pm install -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd cmd package install -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd pm install -r -d -g $_ordered)"; then
+      return 0
+    fi
+  else
+    # Beberapa ROM, termasuk HyperOS tertentu, menolak `pm install-multiple`.
+    if _out="$(run_install_cmd cmd package install-multiple -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd cmd package install-multiple -r -d -g $_ordered)"; then
+      return 0
+    fi
+    if _out="$(run_install_cmd pm install-multiple -r -d -g --user 0 $_ordered)"; then
+      return 0
+    fi
+  fi
+
+  install_via_session "$3"
+}
+
 install_apks() {
-  local _pkg _src _apk_dir _stage _apk _base _count _out _ordered
+  local _pkg _src _apk_dir _stage _apk _base _count _ordered
   _pkg="$1"
   _src="$2"
   _apk_dir="$_src/apk"
@@ -406,18 +531,9 @@ install_apks() {
   done
   chmod 0644 "$_stage/"*.apk 2>/dev/null || true
 
-  if [ "$_count" -eq 1 ]; then
-    if ! _out="$(pm install -r -d -g --user 0 $_ordered 2>&1)"; then
-      printf '%s\n' "$_out" >&2
-      rm -rf "$_stage"
-      return 1
-    fi
-  else
-    if ! _out="$(pm install-multiple -r -d -g --user 0 $_ordered 2>&1)"; then
-      printf '%s\n' "$_out" >&2
-      rm -rf "$_stage"
-      return 1
-    fi
+  if ! install_staged_apks "$_count" "$_ordered" "$_stage"; then
+    rm -rf "$_stage"
+    return 1
   fi
   rm -rf "$_stage"
   package_installed "$_pkg"

@@ -18,7 +18,7 @@ Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** 
 5. **Phase B & C Ready**:
    - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
 
-## EMC4 Backup (`:backup`, v1.0.4)
+## EMC4 Backup (`:backup`, v1.0.5)
 
 Aplikasi root ARM64 untuk cadangan dan pemulihan data aplikasi secara penuh, dengan UI MIUIX bergaya HyperOS.
 
