@@ -178,7 +178,7 @@ object EmcBridge {
                 // Fall through to KSU fallback if direct write fails
             }
         }
-        RootShell.writeText("$KSU_DIR/$CONFIG_NAME", json)
+        RootShell.writeFile("$KSU_DIR/$CONFIG_NAME", json)
     }
 
     suspend fun enqueueCommand(commandLine: String): Boolean = withContext(Dispatchers.IO) {
