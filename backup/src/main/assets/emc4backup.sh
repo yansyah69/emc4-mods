@@ -14,9 +14,11 @@
 
 set -eu
 
-ENGINE_VERSION="1.0.1"
+ENGINE_VERSION="1.0.3"
 SELF_PKG="id.yans.emc4backup"
 FS_ROOT="${EMC4_FS_ROOT:-}"
+PATH="/system/bin:/system/xbin:/vendor/bin:/product/bin:${PATH:-}"
+export PATH
 
 if [ -n "$FS_ROOT" ]; then
   DATA_CE="$FS_ROOT/data/user/0"
@@ -90,20 +92,87 @@ force_stop() {
   fi
 }
 
+is_numeric_uid() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+uid_from_packages_list() {
+  local _pkg _list
+  _pkg="$1"
+  for _list in /data/system/packages.list /data/system/packages.list.bak; do
+    [ -r "$_list" ] || continue
+    awk -v pkg="$_pkg" '$1 == pkg && $2 ~ /^[0-9]+$/ { print $2; exit }' "$_list" 2>/dev/null
+    return 0
+  done
+}
+
+uid_from_pm() {
+  local _pkg
+  _pkg="$1"
+  pm list packages -U 2>/dev/null | awk -v pkg="$_pkg" '
+    $1 == "package:" pkg {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^uid:[0-9]+/) {
+          sub(/^uid:/, "", $i)
+          split($i, parts, ",")
+          print parts[1]
+          exit
+        }
+      }
+    }
+  '
+}
+
+uid_from_dumpsys() {
+  local _pkg _dump _uid
+  _pkg="$1"
+  _dump="$(dumpsys package "$_pkg" 2>/dev/null || true)"
+  _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*userId=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*appId=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  fi
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(printf '%s\n' "$_dump" | sed -n 's/.*uid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+  fi
+  printf '%s' "$_uid"
+}
+
+uid_from_dir() {
+  local _path _uid
+  _path="$1"
+  [ -d "$_path" ] || return 0
+  _uid="$(stat -c '%u' "$_path" 2>/dev/null || true)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(ls -ldn "$_path" 2>/dev/null | awk '{print $3; exit}')"
+  fi
+  printf '%s' "$_uid"
+}
+
 pkg_uid() {
   local _pkg _uid
   _pkg="$1"
   _uid=""
-  if [ -d "$DATA_CE/$_pkg" ]; then
-    _uid="$(stat -c '%u' "$DATA_CE/$_pkg" 2>/dev/null || true)"
+  if android_mode; then
+    _uid="$(uid_from_packages_list "$_pkg")"
+    if ! is_numeric_uid "$_uid"; then
+      _uid="$(uid_from_pm "$_pkg")"
+    fi
+    if ! is_numeric_uid "$_uid"; then
+      _uid="$(uid_from_dumpsys "$_pkg")"
+    fi
   fi
-  if [ -z "$_uid" ] && android_mode; then
-    _uid="$(dumpsys package "$_pkg" 2>/dev/null | awk -F= '/userId=/{print $2; exit}' | awk '{print $1}')"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(uid_from_dir "$DATA_CE/$_pkg")"
   fi
-  if [ -z "$_uid" ] && [ -d "$DATA_DE/$_pkg" ]; then
-    _uid="$(stat -c '%u' "$DATA_DE/$_pkg" 2>/dev/null || true)"
+  if ! is_numeric_uid "$_uid"; then
+    _uid="$(uid_from_dir "$DATA_DE/$_pkg")"
   fi
-  printf '%s' "$_uid"
+  if is_numeric_uid "$_uid"; then
+    printf '%s' "$_uid"
+  fi
 }
 
 dir_kb() {
@@ -509,7 +578,9 @@ do_restore() {
   fi
 
   _uid="$(pkg_uid "$_pkg")"
-  [ -n "$_uid" ] || fail "$_pkg" "uid_missing"
+  if ! is_numeric_uid "$_uid"; then
+    fail "$_pkg" "uid_missing pm=$(pm path "$_pkg" >/dev/null 2>&1 && printf yes || printf no)"
+  fi
 
   force_stop "$_pkg"
 

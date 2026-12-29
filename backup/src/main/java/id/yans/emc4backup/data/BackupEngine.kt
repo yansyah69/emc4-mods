@@ -346,7 +346,6 @@ object BackupEngine {
                 if (line.startsWith("OK $pkg")) ok = true
                 if (line.startsWith("FAIL ")) {
                     synchronized(logs) { logs += line }
-                    AppLog.error("restore", pkg, label, line)
                 }
             }
             if (ok && result.exitCode == 0) {
@@ -355,7 +354,8 @@ object BackupEngine {
                 AppLog.info("restore", pkg, label, "Selesai")
             } else {
                 fail++
-                val detail = result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
+                val detail = result.stdout.lineSequence().lastOrNull { it.startsWith("FAIL ") }
+                    ?: result.stderr.ifBlank { result.stdout }.ifBlank { "error" }
                 synchronized(logs) { logs += "Gagal $label: $detail" }
                 AppLog.error("restore", pkg, label, detail)
             }
