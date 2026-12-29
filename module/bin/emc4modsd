@@ -1,30 +1,70 @@
 #!/system/bin/sh
 # shellcheck shell=sh
-# Emc-4 Mods native sysfs control daemon for POCO F7 (onyx / SM8735)
+# Emc-4 Mods v2.0.0-phaseA native control daemon for POCO F7 (onyx / SM8735)
+# Supports 100% Rootless Inside-ROM mode (/data/system/emc4_mods) with KSU fallback (/data/adb/emc4_mods)
 
-DATA_DIR="/data/adb/emc4_mods"
+if [ -n "${EMC4_DATA_DIR:-}" ]; then
+  DATA_DIR="$EMC4_DATA_DIR"
+  RUN_MODE="rootless"
+elif [ -d "/data/system/emc4_mods" ] || [ -f "/system_ext/etc/init/init.emc4mods.rc" ]; then
+  DATA_DIR="/data/system/emc4_mods"
+  RUN_MODE="rootless"
+else
+  DATA_DIR="/data/adb/emc4_mods"
+  RUN_MODE="ksu"
+fi
+
 CONFIG_FILE="$DATA_DIR/config.json"
+STATUS_FILE="$DATA_DIR/status.json"
+CMD_QUEUE="$DATA_DIR/cmd.queue"
 PID_FILE="$DATA_DIR/daemon.pid"
+KEYBOX_FILE="$DATA_DIR/keybox.xml"
 
 BATT_DIR="/sys/class/power_supply/battery"
 QCOM_BATT_DIR="/sys/class/qcom-battery"
 XM_CHG_DIR="/sys/class/xm_power/charger"
 THERMAL_DIR="/sys/class/thermal/thermal_message"
+DRM_FPS_NODE="/sys/class/drm/sde-crtc-0/measured_fps"
 
 # State tracking to avoid redundant sysfs writes
 LAST_THERMAL=""
+LAST_THERMAL_SRC="global"
 LAST_UNLOCK_120=""
 LAST_DIMMING=""
-LAST_CHG_APPLIED=""
+LAST_CHG_APPLIED="stock"
 BYPASS_ACTIVE="0"
 ORIG_MAX_BRIGHTNESS=""
 ORIG_CCC_MAX=""
 
 mkdir -p "$DATA_DIR"
+chmod 0777 "$DATA_DIR" 2>/dev/null || chmod 0755 "$DATA_DIR" 2>/dev/null || true
 printf '%s\n' "$$" > "$PID_FILE"
+chmod 0644 "$PID_FILE" 2>/dev/null || true
+
+if [ ! -f "$CONFIG_FILE" ]; then
+  cat <<'EOF' > "$CONFIG_FILE"
+{
+  "charging_control_enabled": false,
+  "charging_watt_limit": 90,
+  "bypass_charging_enabled": false,
+  "bypass_target_games": [],
+  "thermal_profile": "stock",
+  "per_app_thermal": {},
+  "unlock_120fps": false,
+  "disable_thermal_dimming": false,
+  "fps_overlay_mode": "off",
+  "monet_color": "auto",
+  "monet_style": "tonal",
+  "hidden_storage_paths": [],
+  "hidden_storage_target_apps": [],
+  "hma_target_apps": []
+}
+EOF
+  chmod 0666 "$CONFIG_FILE" 2>/dev/null || chmod 0644 "$CONFIG_FILE" 2>/dev/null || true
+fi
 
 log_msg() {
-  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')" "$1"
+  printf '[%s] [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')" "$RUN_MODE" "$1"
 }
 
 write_node() {
@@ -40,6 +80,10 @@ read_node() {
   if [ -r "$NODE_PATH" ]; then
     tr -d '\r\n' < "$NODE_PATH" 2>/dev/null
   fi
+}
+
+json_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g;s/"/\\"/g'
 }
 
 # Capture safe stock defaults at daemon startup
@@ -75,7 +119,6 @@ enable_bypass_charging() {
   elif [ -w "$BATT_DIR/charging_enabled" ]; then
     write_node "$BATT_DIR/charging_enabled" "0"
   else
-    # Safe fallback using battery current / thermal throttle nodes
     write_node "$BATT_DIR/constant_charge_current" "0"
     CHG_MAX_LIM="$(read_node "$BATT_DIR/charge_control_limit_max")"
     if [ -n "$CHG_MAX_LIM" ]; then
@@ -126,6 +169,44 @@ json_int() {
   fi
 }
 
+has_per_app_thermal() {
+  awk '
+    /"per_app_thermal"/ { inside=1; next }
+    inside && /\}/ { exit }
+    inside && /"[a-zA-Z0-9_.]+"[[:space:]]*:[[:space:]]*"[a-z]+"/ { found=1; exit }
+    END { exit (found ? 0 : 1) }
+  ' "$CONFIG_FILE" 2>/dev/null
+}
+
+get_per_app_thermal() {
+  TARGET_PKG="$1"
+  [ -z "$TARGET_PKG" ] && return 1
+  awk -v pkg="$TARGET_PKG" '
+    /"per_app_thermal"/ { inside=1; next }
+    inside && /\}/ { exit }
+    inside {
+      key = "\"" pkg "\""
+      if (index($0, key) > 0) {
+        line = $0
+        sub(/.*:[[:space:]]*"/, "", line)
+        sub(/".*/, "", line)
+        print line
+        exit
+      }
+    }
+  ' "$CONFIG_FILE" 2>/dev/null
+}
+
+pkg_in_bypass_targets() {
+  TARGET_PKG="$1"
+  [ -z "$TARGET_PKG" ] && return 1
+  awk '
+    /"bypass_target_games"/ { inside=1 }
+    inside { print }
+    inside && /\]/ { exit }
+  ' "$CONFIG_FILE" 2>/dev/null | grep -Fq "\"$TARGET_PKG\""
+}
+
 is_charger_online() {
   USB_ON="$(read_node /sys/class/power_supply/usb/online)"
   AC_ON="$(read_node /sys/class/power_supply/ac/online)"
@@ -152,19 +233,10 @@ get_foreground_pkg() {
   printf '%s\n' "$LINE" | sed -n 's/.*[[:space:]]\([a-zA-Z0-9_.]*\)\/[^[:space:]]*.*/\1/p' | head -n1
 }
 
-pkg_in_bypass_targets() {
-  TARGET_PKG="$1"
-  [ -z "$TARGET_PKG" ] && return 1
-  awk '
-    /"bypass_target_games"/ { inside=1 }
-    inside { print }
-    inside && /\]/ { exit }
-  ' "$CONFIG_FILE" 2>/dev/null | grep -Fq "\"$TARGET_PKG\""
-}
-
 apply_thermal_profile() {
   PROF="$1"
-  [ "$PROF" = "$LAST_THERMAL" ] && return
+  SRC="$2"
+  [ "$PROF" = "$LAST_THERMAL" ] && [ "$SRC" = "$LAST_THERMAL_SRC" ] && return
   case "$PROF" in
     balanced)
       write_node "$THERMAL_DIR/sconfig" "11"
@@ -179,12 +251,14 @@ apply_thermal_profile() {
       write_node "$THERMAL_DIR/balance_mode" "0"
       ;;
     *)
+      PROF="stock"
       write_node "$THERMAL_DIR/sconfig" "0"
       write_node "$THERMAL_DIR/balance_mode" "0"
       ;;
   esac
   LAST_THERMAL="$PROF"
-  log_msg "Thermal profile applied: $PROF"
+  LAST_THERMAL_SRC="$SRC"
+  log_msg "Thermal profile applied: $PROF ($SRC)"
 }
 
 apply_thermal_dimming() {
@@ -248,7 +322,6 @@ apply_charging_limit() {
     VOLT_MV=4200
   fi
 
-  # target_uA = (watts * 1000000000) / volt_mV
   TARGET_UA=$(( (WATTS * 1000000000) / VOLT_MV ))
   [ "$TARGET_UA" -lt 500000 ] && TARGET_UA=500000
   if [ -n "$ORIG_CCC_MAX" ] && [ "$ORIG_CCC_MAX" -gt 0 ] 2>/dev/null; then
@@ -257,20 +330,180 @@ apply_charging_limit() {
 
   write_node "$BATT_DIR/constant_charge_current" "$TARGET_UA"
 
-  # Also hint input_current_limit proportionally for 9V/11V PD/HyperCharge adapters
   INPUT_UA=$(( (WATTS * 1000000) / 9 ))
   [ "$INPUT_UA" -lt 500000 ] && INPUT_UA=500000
   write_node "$BATT_DIR/input_current_limit" "$INPUT_UA"
 
-  if [ "$LAST_CHG_APPLIED" != "$WATTS" ]; then
-    LAST_CHG_APPLIED="$WATTS"
+  if [ "$LAST_CHG_APPLIED" != "${WATTS}W" ]; then
+    LAST_CHG_APPLIED="${WATTS}W"
     log_msg "Charging Control limit applied: ${WATTS}W (target=${TARGET_UA}uA @ ${VOLT_MV}mV)"
   fi
 }
 
-log_msg "emc4modsd started (PID $$)"
+process_cmd_queue() {
+  [ ! -s "$CMD_QUEUE" ] && return
+  PROC_FILE="$DATA_DIR/cmd.queue.proc"
+  mv "$CMD_QUEUE" "$PROC_FILE" 2>/dev/null || return
+  while IFS= read -r LINE || [ -n "$LINE" ]; do
+    case "$LINE" in
+      MONET:*)
+        PAYLOAD="${LINE#MONET:}"
+        if [ -n "$PAYLOAD" ]; then
+          settings put secure theme_customization_overlay_packages "$PAYLOAD" >/dev/null 2>&1 || true
+          log_msg "Applied Monet theme via rootless cmd.queue"
+        fi
+        ;;
+      REFRESH_120:on)
+        LAST_UNLOCK_120=""
+        apply_unlock_120fps "true"
+        ;;
+      REFRESH_120:off)
+        LAST_UNLOCK_120=""
+        apply_unlock_120fps "false"
+        ;;
+    esac
+  done < "$PROC_FILE"
+  rm -f "$PROC_FILE"
+}
+
+write_status_json() {
+  FG_NOW="$1"
+
+  VOLT_RAW="$(read_node "$BATT_DIR/voltage_now")"
+  if [ -n "$VOLT_RAW" ] && [ "$VOLT_RAW" -gt 1000000 ] 2>/dev/null; then
+    VOLT_MV=$((VOLT_RAW / 1000))
+  elif [ -n "$VOLT_RAW" ] && [ "$VOLT_RAW" -gt 0 ] 2>/dev/null; then
+    VOLT_MV="$VOLT_RAW"
+  else
+    VOLT_MV=0
+  fi
+
+  CURR_RAW="$(read_node "$BATT_DIR/current_now")"
+  CURR_MA=0
+  if [ -n "$CURR_RAW" ]; then
+    case "$CURR_RAW" in
+      -*) ABS_CURR="${CURR_RAW#-}" ;;
+      *) ABS_CURR="$CURR_RAW" ;;
+    esac
+    if [ "$ABS_CURR" -gt 30000 ] 2>/dev/null; then
+      CURR_MA=$((CURR_RAW / 1000))
+    else
+      CURR_MA="$CURR_RAW"
+    fi
+  fi
+
+  WATTS_STR="$(awk -v v="$VOLT_MV" -v c="$CURR_MA" 'BEGIN {
+    a = c < 0 ? -c : c
+    printf "%.1f", (v * a) / 1000000.0
+  }')"
+
+  BATT_CAP="$(read_node "$BATT_DIR/capacity")"
+  [ -z "$BATT_CAP" ] && BATT_CAP=0
+
+  BATT_STATUS="$(read_node "$BATT_DIR/status")"
+  [ -z "$BATT_STATUS" ] && BATT_STATUS="Unknown"
+
+  BATT_TEMP_RAW="$(read_node "$BATT_DIR/temp")"
+  BATT_TEMP_C="$(awk -v t="${BATT_TEMP_RAW:-0}" 'BEGIN { printf "%.1f", t / 10.0 }')"
+
+  BOARD_TEMP_RAW="$(read_node "$THERMAL_DIR/board_sensor_temp")"
+  if [ -n "$BOARD_TEMP_RAW" ] && [ "$BOARD_TEMP_RAW" -gt 1000 ] 2>/dev/null; then
+    BOARD_TEMP_C="$(awk -v t="$BOARD_TEMP_RAW" 'BEGIN { printf "%.1f", t / 1000.0 }')"
+  elif [ -n "$BOARD_TEMP_RAW" ] && [ "$BOARD_TEMP_RAW" -gt 0 ] 2>/dev/null; then
+    BOARD_TEMP_C="$(awk -v t="$BOARD_TEMP_RAW" 'BEGIN { printf "%.1f", t + 0.0 }')"
+  else
+    BOARD_TEMP_C="$BATT_TEMP_C"
+  fi
+
+  QC_TYPE="$(read_node "$QCOM_BATT_DIR/quick_charge_type")"
+  [ -z "$QC_TYPE" ] && QC_TYPE="$(read_node "$XM_CHG_DIR/quick_charge_type")"
+  [ -z "$QC_TYPE" ] && QC_TYPE="Standard"
+
+  PMAX_RAW="$(read_node "$QCOM_BATT_DIR/power_max")"
+  [ -z "$PMAX_RAW" ] && PMAX_RAW="$(read_node "$XM_CHG_DIR/power_max")"
+  if [ -n "$PMAX_RAW" ] && [ "$PMAX_RAW" -gt 1000 ] 2>/dev/null; then
+    PMAX_W=$((PMAX_RAW / 1000))
+  elif [ -n "$PMAX_RAW" ] && [ "$PMAX_RAW" -gt 0 ] 2>/dev/null; then
+    PMAX_W="$PMAX_RAW"
+  else
+    PMAX_W=90
+  fi
+
+  DRM_RAW="$(read_node "$DRM_FPS_NODE")"
+  DRM_FPS="$(printf '%s' "$DRM_RAW" | awk '
+    {
+      if (match($0, /fps:[[:space:]]*[0-9]+/)) {
+        s = substr($0, RSTART, RLENGTH)
+        sub(/fps:[[:space:]]*/, "", s)
+        print int(s + 0)
+      } else if ($1 ~ /^[0-9]+/) {
+        print int($1 + 0)
+      } else {
+        print -1
+      }
+    }
+  ')"
+  [ -z "$DRM_FPS" ] && DRM_FPS=-1
+
+  SELINUX_NOW="$(getenforce 2>/dev/null || echo 'Unknown')"
+  VBOOT_NOW="$(getprop ro.boot.verifiedbootstate 2>/dev/null || echo 'unknown')"
+  if [ -s "$KEYBOX_FILE" ]; then
+    KB_PRESENT="true"
+  else
+    KB_PRESENT="false"
+  fi
+
+  if [ "$BYPASS_ACTIVE" = "1" ]; then
+    BYPASS_JSON="true"
+  else
+    BYPASS_JSON="false"
+  fi
+
+  if [ "$LAST_UNLOCK_120" = "true" ]; then
+    UNLOCK_JSON="true"
+  else
+    UNLOCK_JSON="false"
+  fi
+
+  NOW_EPOCH="$(date '+%s' 2>/dev/null || echo 0)"
+  TMP_STATUS="$STATUS_FILE.tmp"
+
+  cat <<EOF > "$TMP_STATUS"
+{
+  "daemon_pid": $$,
+  "mode": "$(json_escape "$RUN_MODE")",
+  "timestamp": $NOW_EPOCH,
+  "batt_temp_c": $BATT_TEMP_C,
+  "board_temp_c": $BOARD_TEMP_C,
+  "batt_voltage_mv": $VOLT_MV,
+  "batt_current_ma": $CURR_MA,
+  "batt_watts": $WATTS_STR,
+  "batt_capacity": $BATT_CAP,
+  "batt_status": "$(json_escape "$BATT_STATUS")",
+  "quick_charge_type": "$(json_escape "$QC_TYPE")",
+  "power_max_w": $PMAX_W,
+  "drm_fps": $DRM_FPS,
+  "foreground_pkg": "$(json_escape "$FG_NOW")",
+  "active_thermal": "$(json_escape "${LAST_THERMAL:-stock}")",
+  "active_thermal_source": "$(json_escape "$LAST_THERMAL_SRC")",
+  "bypass_active": $BYPASS_JSON,
+  "unlock_120_active": $UNLOCK_JSON,
+  "charging_limit_applied": "$(json_escape "$LAST_CHG_APPLIED")",
+  "selinux": "$(json_escape "$SELINUX_NOW")",
+  "verified_boot": "$(json_escape "$VBOOT_NOW")",
+  "keybox_present": $KB_PRESENT
+}
+EOF
+  chmod 0644 "$TMP_STATUS" 2>/dev/null || true
+  mv "$TMP_STATUS" "$STATUS_FILE" 2>/dev/null || true
+}
+
+log_msg "emc4modsd v2.0.0-phaseA started (PID $$, dir=$DATA_DIR)"
 
 while true; do
+  process_cmd_queue
+
+  FG_PKG=""
   if [ -f "$CONFIG_FILE" ]; then
     THERMAL_PROF="$(json_str thermal_profile stock)"
     UNLOCK_120="$(json_bool unlock_120fps false)"
@@ -279,12 +512,33 @@ while true; do
     CHG_WATTS="$(json_int charging_watt_limit 90)"
     BYPASS_EN="$(json_bool bypass_charging_enabled false)"
 
-    apply_thermal_profile "$THERMAL_PROF"
+    NEED_FG="0"
+    if has_per_app_thermal; then
+      NEED_FG="1"
+    fi
+    if [ "$BYPASS_EN" = "true" ]; then
+      NEED_FG="1"
+    fi
+
+    if [ "$NEED_FG" = "1" ] && is_screen_awake; then
+      FG_PKG="$(get_foreground_pkg)"
+    fi
+
+    EFFECTIVE_THERMAL="$THERMAL_PROF"
+    THERMAL_SRC="global"
+    if [ -n "$FG_PKG" ]; then
+      APP_PROF="$(get_per_app_thermal "$FG_PKG")"
+      if [ -n "$APP_PROF" ]; then
+        EFFECTIVE_THERMAL="$APP_PROF"
+        THERMAL_SRC="per_app"
+      fi
+    fi
+
+    apply_thermal_profile "$EFFECTIVE_THERMAL" "$THERMAL_SRC"
     apply_unlock_120fps "$UNLOCK_120"
     apply_thermal_dimming "$DIM_OFF"
 
-    if [ "$BYPASS_EN" = "true" ] && is_charger_online && is_screen_awake; then
-      FG_PKG="$(get_foreground_pkg)"
+    if [ "$BYPASS_EN" = "true" ] && is_charger_online && [ -n "$FG_PKG" ]; then
       if pkg_in_bypass_targets "$FG_PKG"; then
         if [ "$BYPASS_ACTIVE" != "1" ]; then
           enable_bypass_charging
@@ -308,5 +562,6 @@ while true; do
     apply_charging_limit "$CHG_EN" "$CHG_WATTS"
   fi
 
-  sleep 3
+  write_status_json "$FG_PKG"
+  sleep 2
 done
