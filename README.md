@@ -1,26 +1,17 @@
-# Emc-4 Mods
+# Emc-4 Mods — Phase A (v2.0.0-phaseA)
 
-**Native HyperOS tweak & customization suite** untuk **POCO F7 (`onyx`, SM8735, HyperOS 4 / Android 17, 90W HyperCharge Turbo)** — dibangun 100% dari nol tanpa fork, tanpa patch `framework.jar` atau `services.jar`, sehingga ODEX bawaan sistem tetap utuh dan bebas jitter.
+Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** with 90W HyperCharge Turbo support.
 
-## Fitur Tahap 1
+## What's New in Phase A (`v2.0.0-phaseA`)
 
-- **5-Tab OLED UI (`Emc-4 Mods`)**: tema OLED hitam pekat (`#000000`), kartu gelap membulat, bottom bar pil mengambang (`Home`, `Integrity`, `Modules`, `HMA`, `Games`), dan injeksi menu langsung ke Settings bawaan (`priv-app`).
-- **Home**: status live daemon `Emc4Core`, pemakaian RAM & penyimpanan internal real-time, serta spesifikasi lengkap perangkat & kernel.
-- **Integrity**: status live `tricky_store`, `pif.prop`, versi KernelSU, SELinux, Verified Boot, dan properti fingerprint aktif.
-- **Modules**:
-  - **Monet Color Engine**: 8 warna preset (`Auto`, `Blue`, `Sakura`, `Emerald`, `Purple`, `Orange`, `Crimson`, `Cyan`) & 5 gaya (`Tonal`, `Vibrant`, `Expressive`, `Pastel`, `Mono`).
-  - **Charging Control (90W HyperCharge Turbo)**: batas daya `10W–90W` dengan pembacaan Watt real-time dan preset cepat `10W / 18W / 33W / 45W / 67W / 90W`.
-  - **Roadmap Tahap 2**: pratinjau modul SystemUI/HyperIsland & privasi.
-- **HMA**: daftar modul terpasang di `/data/adb/modules` serta pengelola daftar **Hidden Storage Paths** untuk persiapan Tahap 2.
-- **Games**:
-  - **Thermal Profile**: `Stock`, `Balanced`, `Gaming`, `Extreme` + suhu live `°C`.
-  - **Unlock 120 FPS**: memaksa refresh rate 120 Hz.
-  - **Disable Thermal Dimming**: mencegah layar meredup saat suhu naik.
-  - **Bypass Charging**: otomatis aktif hanya saat game target di foreground dan charger tercolok, langsung kembali normal saat keluar game atau layar mati (fail-open).
-  - **FPS Monitor Overlay**: mode `OFF`, `Compact (FPS)`, dan `Detailed (+°C & mA)` dengan pil mengambang yang bisa digeser.
-
-## Format Distribusi
-
-Setiap build GitHub Actions menghasilkan 2 paket siap pakai:
-1. **`Emc4Mods-v1.0.0-stage1.zip`** — Modul KernelSU / Magisk (langsung flash tanpa unpack ROM).
-2. **`Emc4Mods-InsideROM-v1.0.0-stage1.zip`** — Struktur `system_ext/` identik yang siap ditanam langsung ke ROM (Inside ROM).
+1. **Original Compact Carbon-Cyan-Amber UI**:
+   - Distinct dark-carbon canvas (`#07090D`), crisp bordered cards (`#10151E` / `#1D2636`), Electric Cyan (`#06B6D4`) & Warm Amber (`#F59E0B`) accents, compact top bar with live mode + temp badges, and sleek docked bottom navigation bar.
+   - Zero text-list collisions: every row enforces weighted text columns, `maxLines`, and `TextOverflow.Ellipsis`.
+2. **100% Rootless Inside-ROM Architecture (DNA Ready)**:
+   - `init.emc4mods.rc` launches `/system_ext/xbin/emc4modsd` as `root` on boot and exposes `/data/system/emc4_mods/` (`status.json`, `config.json`, `cmd.queue`) to `Emc4Mods` priv-app without `su`.
+   - Automatic fallback to KernelSU/Magisk module mode (`/data/adb/emc4_mods/`) for rapid testing before ROM repack.
+3. **Working Per-App Thermal Game Profile**:
+   - Configure `Stock` / `Balanced` / `Gaming` / `Extreme` per installed app via searchable modal; `emc4modsd` automatically applies the app's thermal profile when foregrounded and restores the global profile on exit.
+4. **90W HyperCharge Control, Bypass Charging, Unlock 120 FPS, Disable Thermal Dimming, Monet Color Engine (Rootless IPC), & FPS Monitor Overlay**.
+5. **Phase B & C Ready**:
+   - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
