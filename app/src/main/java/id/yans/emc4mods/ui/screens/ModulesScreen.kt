@@ -1,14 +1,12 @@
 package id.yans.emc4mods.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,17 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,276 +31,279 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.yans.emc4mods.data.BatteryLiveInfo
 import id.yans.emc4mods.data.EmcConfig
 import id.yans.emc4mods.data.MonetManager
 import id.yans.emc4mods.data.SystemMonitor
+import id.yans.emc4mods.ui.components.CompactActionButton
+import id.yans.emc4mods.ui.components.CompactToggleRow
 import id.yans.emc4mods.ui.components.EmcCard
-import id.yans.emc4mods.ui.components.SectionTitle
-import id.yans.emc4mods.ui.components.SelectableChip
-import id.yans.emc4mods.ui.components.StatusBadge
-import id.yans.emc4mods.ui.components.ToggleRow
+import id.yans.emc4mods.ui.components.RoadmapRow
+import id.yans.emc4mods.ui.components.SectionHeader
+import id.yans.emc4mods.ui.components.SegmentedOptionRow
+import id.yans.emc4mods.ui.components.StatusPill
 import id.yans.emc4mods.ui.theme.EmcColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private data class RoadmapFeature(
-    val title: String,
-    val description: String
-)
+private val WATT_PRESETS = listOf(10, 18, 33, 45, 67, 90)
 
-private val stage2Roadmap = listOf(
-    RoadmapFeature("HyperIsland Dynamic Glow", "Efek cahaya tepi dinamis pada HyperIsland HyperOS 4"),
-    RoadmapFeature("HyperCharging Island", "Animasi pengisian daya 90W interaktif di pulau notifikasi"),
-    RoadmapFeature("Media Progress Style", "Gaya waveform & liquid progress bar di pemutar media"),
-    RoadmapFeature("iOS Glass Control Center", "Efek kaca transparan modern pada Control Center"),
-    RoadmapFeature("Chain Start Guard", "Cegah aplikasi membangunkan layanan rantai di latar belakang"),
-    RoadmapFeature("Disable Flag Secure", "Izinkan screenshot & screen record di aplikasi terproteksi"),
-    RoadmapFeature("CorePatch", "Lewati verifikasi tanda tangan & downgrade APK sistem"),
-    RoadmapFeature("Privacy & Spoofing", "Sembunyikan Opsi Pengembang, Mock Location, & Spoof Game")
-)
-
-private val wattPresets = listOf(10, 18, 33, 45, 67, 90)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModulesScreen(
     config: EmcConfig,
     onUpdateConfig: ((EmcConfig) -> EmcConfig) -> Unit
 ) {
-    val context = LocalContext.current
+    var battery by remember { mutableStateOf<BatteryLiveInfo?>(null) }
+    var monetStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    var batteryLive by remember { mutableStateOf<BatteryLiveInfo?>(null) }
-    var sliderWatts by remember(config.chargingWattLimit) {
-        mutableFloatStateOf(config.chargingWattLimit.toFloat())
-    }
 
     LaunchedEffect(Unit) {
         while (true) {
-            batteryLive = SystemMonitor.readBatteryLive()
-            delay(3000L)
+            battery = SystemMonitor.readBatteryLive()
+            delay(2500L)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Monet Color Engine
-        EmcCard {
-            SectionTitle(
-                title = "Monet Color Engine",
-                subtitle = "Ubah warna aksen Material You secara langsung tanpa reboot"
+        item {
+            SectionHeader(
+                title = "90W HyperCharge Turbo Control",
+                badgeText = if (config.chargingControlEnabled) "${config.chargingWattLimit}W LIMIT" else "STOCK 90W",
+                badgeColor = if (config.chargingControlEnabled) EmcColors.Amber else EmcColors.Cyan,
+                badgeBg = if (config.chargingControlEnabled) EmcColors.AmberDim else EmcColors.CyanDim
             )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Pilihan Warna",
-                color = EmcColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MonetManager.colorOptions.forEach { opt ->
-                    val selected = config.monetColor == opt.id
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable {
-                            onUpdateConfig { it.copy(monetColor = opt.id) }
-                            scope.launch {
-                                val ok = MonetManager.apply(opt.id, config.monetStyle)
-                                val msg = if (ok) {
-                                    "Monet diterapkan: ${opt.label}"
-                                } else {
-                                    "Gagal menerapkan Monet (butuh root)"
-                                }
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    ) {
+        }
+
+        item {
+            EmcCard {
+                CompactToggleRow(
+                    title = "Batas Daya Pengisian",
+                    subtitle = "Kontrol arus charger POCO F7 secara native lewat emc4modsd (10W–90W).",
+                    checked = config.chargingControlEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(chargingControlEnabled = enabled) }
+                    },
+                    accentColor = EmcColors.Amber
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WATT_PRESETS.forEach { watt ->
+                        val selected = config.chargingWattLimit == watt
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(opt.previewColor))
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) EmcColors.AmberDim else EmcColors.SurfaceElevated)
                                 .border(
-                                    width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) Color.White else EmcColors.Stroke,
-                                    shape = CircleShape
+                                    1.dp,
+                                    if (selected) EmcColors.Amber else EmcColors.CardBorder,
+                                    RoundedCornerShape(9.dp)
                                 )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+                                .clickable {
+                                    onUpdateConfig {
+                                        it.copy(
+                                            chargingControlEnabled = watt < 90,
+                                            chargingWattLimit = watt
+                                        )
+                                    }
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${watt}W",
+                                color = if (selected) EmcColors.Amber else EmcColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                Slider(
+                    value = config.chargingWattLimit.toFloat(),
+                    onValueChange = { v ->
+                        val w = v.roundToInt().coerceIn(10, 90)
+                        onUpdateConfig { it.copy(chargingWattLimit = w) }
+                    },
+                    valueRange = 10f..90f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EmcColors.Amber,
+                        activeTrackColor = EmcColors.Amber,
+                        inactiveTrackColor = EmcColors.SurfaceElevated
+                    )
+                )
+
+                val batt = battery
+                if (batt != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EmcColors.SurfaceElevated)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = opt.label,
-                            color = if (selected) EmcColors.TextPrimary else EmcColors.TextSecondary,
-                            fontSize = 10.sp
+                            text = String.format(
+                                Locale.US,
+                                "Live: %.1fW · %dmV · %+dmA · %.1f°C",
+                                batt.watts,
+                                batt.voltageMv,
+                                batt.currentMa,
+                                batt.tempC
+                            ),
+                            color = EmcColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        StatusPill(
+                            text = "${batt.capacity}%",
+                            textColor = EmcColors.Teal,
+                            bgColor = EmcColors.TealDim
                         )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Gaya Palet",
-                color = EmcColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MonetManager.styleOptions.forEach { style ->
-                    SelectableChip(
-                        label = style.label,
-                        selected = config.monetStyle == style.id,
-                        accentColor = EmcColors.Emerald,
-                        onClick = {
-                            onUpdateConfig { it.copy(monetStyle = style.id) }
-                            scope.launch {
-                                val ok = MonetManager.apply(config.monetColor, style.id)
-                                if (ok) {
-                                    Toast.makeText(
-                                        context,
-                                        "Gaya Monet: ${style.label}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        }
-                    )
-                }
-            }
         }
 
-        // Charging Control (90W HyperCharge Turbo)
-        EmcCard {
-            ToggleRow(
-                title = "Charging Control (90W)",
-                description = "Batasi daya pengisian HyperCharge Turbo untuk jaga suhu baterai",
-                checked = config.chargingControlEnabled,
-                onCheckedChange = { enabled ->
-                    onUpdateConfig { it.copy(chargingControlEnabled = enabled) }
-                }
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val live = batteryLive
-                val liveWattsStr = if (live != null) {
-                    String.format(Locale.US, "%.1fW / 90W", live.watts)
-                } else {
-                    "--.-W / 90W"
-                }
-                StatusBadge(
-                    text = liveWattsStr,
-                    accentColor = EmcColors.Emerald,
-                    backgroundColor = EmcColors.EmeraldDim
-                )
-                Text(
-                    text = live?.let { "${it.status} · ${it.capacity}% · ${it.currentMa} mA" }
-                        ?: "Membaca sensor...",
-                    color = EmcColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
+        item {
+            SectionHeader(title = "Monet Color Engine")
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        item {
+            EmcCard {
                 Text(
-                    text = "Batas Target Daya",
-                    color = EmcColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-                Text(
-                    text = "${sliderWatts.roundToInt()}W",
+                    text = "Warna Aksen Sistem (Rootless IPC)",
                     color = EmcColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }
-            Slider(
-                value = sliderWatts,
-                onValueChange = { sliderWatts = it },
-                onValueChangeFinished = {
-                    onUpdateConfig { it.copy(chargingWattLimit = sliderWatts.roundToInt().coerceIn(10, 90)) }
-                },
-                valueRange = 10f..90f,
-                colors = SliderDefaults.colors(
-                    thumbColor = EmcColors.Emerald,
-                    activeTrackColor = EmcColors.Emerald,
-                    inactiveTrackColor = EmcColors.PillOff
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    MonetManager.colorOptions.forEach { opt ->
+                        val selected = config.monetColor == opt.id
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(opt.previewColor))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) EmcColors.TextPrimary else EmcColors.CardBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    onUpdateConfig { it.copy(monetColor = opt.id) }
+                                }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                SegmentedOptionRow(
+                    options = MonetManager.styleOptions.map { it.id to it.label },
+                    selectedId = config.monetStyle,
+                    onSelect = { style ->
+                        onUpdateConfig { it.copy(monetStyle = style) }
+                    }
                 )
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                wattPresets.forEach { preset ->
-                    SelectableChip(
-                        label = "${preset}W",
-                        selected = config.chargingWattLimit == preset,
-                        accentColor = EmcColors.Emerald,
-                        onClick = {
-                            sliderWatts = preset.toFloat()
-                            onUpdateConfig { it.copy(chargingWattLimit = preset) }
+
+                Spacer(Modifier.height(10.dp))
+
+                CompactActionButton(
+                    text = "Terapkan Tema Monet",
+                    onClick = {
+                        scope.launch {
+                            val ok = MonetManager.apply(config.monetColor, config.monetStyle)
+                            monetStatus = if (ok) "Perintah Monet dikirim ke daemon."
+                            else "Gagal mengirim perintah Monet."
                         }
+                    }
+                )
+
+                if (!monetStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = monetStatus ?: "",
+                        color = EmcColors.Teal,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
 
-        // Tahap 2 Preview Section
-        EmcCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionTitle(
-                    title = "Tahap 2 — Segera Hadir",
-                    subtitle = "Modul SystemUI, HyperIsland & Privasi",
-                    modifier = Modifier.weight(1f)
+        item {
+            SectionHeader(title = "Native System & HyperIsland Roadmap")
+        }
+
+        item {
+            EmcCard {
+                RoadmapRow(
+                    title = "CorePatch (Signature Verification)",
+                    subtitle = "Hook native services.jar untuk downgrade & modifikasi APK sistem.",
+                    phaseLabel = "Phase B"
                 )
-                StatusBadge(
-                    text = "Roadmap",
-                    accentColor = EmcColors.Amber,
-                    backgroundColor = EmcColors.AmberDim
+                RoadmapRow(
+                    title = "Disable Flag Secure",
+                    subtitle = "Izinkan screenshot dan screen record di seluruh aplikasi.",
+                    phaseLabel = "Phase B"
                 )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            stage2Roadmap.forEachIndexed { idx, item ->
-                if (idx > 0) {
-                    HorizontalDivider(
-                        color = EmcColors.Stroke,
-                        modifier = Modifier.padding(vertical = 10.dp)
-                    )
-                }
-                ToggleRow(
-                    title = item.title,
-                    description = item.description,
-                    checked = false,
-                    enabled = false,
-                    onCheckedChange = {}
+                RoadmapRow(
+                    title = "Device & Game Spoofer",
+                    subtitle = "Spoof identitas perangkat per aplikasi secara native tanpa modul.",
+                    phaseLabel = "Phase B"
+                )
+                RoadmapRow(
+                    title = "Hide Privacy Dot",
+                    subtitle = "Sembunyikan indikator titik hijau kamera/mikrofon di status bar.",
+                    phaseLabel = "Phase C"
+                )
+                RoadmapRow(
+                    title = "HyperIsland Dynamic Glow & Charging Island",
+                    subtitle = "Kustomisasi efek glow, animasi charger 90W, dan Media Progress Style.",
+                    phaseLabel = "Phase C"
+                )
+                RoadmapRow(
+                    title = "iOS Glass Control Center",
+                    subtitle = "Tweak MiuiSystemUI untuk gaya blur transparan & ikon notifikasi berwarna.",
+                    phaseLabel = "Phase C",
+                    showDivider = false
                 )
             }
         }

@@ -1,19 +1,19 @@
 package id.yans.emc4mods.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,21 +27,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.yans.emc4mods.data.BridgeMode
 import id.yans.emc4mods.data.HomeSnapshot
 import id.yans.emc4mods.data.MemoryUsage
 import id.yans.emc4mods.data.SystemMonitor
+import id.yans.emc4mods.ui.components.CompactSpecRow
 import id.yans.emc4mods.ui.components.EmcCard
-import id.yans.emc4mods.ui.components.SectionTitle
-import id.yans.emc4mods.ui.components.SpecRow
-import id.yans.emc4mods.ui.components.StatusBadge
+import id.yans.emc4mods.ui.components.SectionHeader
+import id.yans.emc4mods.ui.components.StatusPill
 import id.yans.emc4mods.ui.theme.EmcColors
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
@@ -50,152 +53,243 @@ fun HomeScreen() {
     LaunchedEffect(Unit) {
         while (true) {
             snapshot = SystemMonitor.readHomeSnapshot(context)
-            delay(5000L)
+            delay(2500L)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    val snap = snapshot
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header card
-        EmcCard {
-            Text(
-                text = "Selamat datang di Emc-4 Mods",
-                color = EmcColors.TextPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Native HyperOS tweak & customization — tanpa patch framework/services",
-                color = EmcColors.TextSecondary,
-                fontSize = 13.sp
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        item {
+            EmcCard(
+                borderColor = if (snap?.daemonActive == true) EmcColors.Teal.copy(alpha = 0.45f)
+                else EmcColors.CardBorder
             ) {
-                val active = snapshot?.daemonActive == true
-                StatusBadge(
-                    text = if (active) {
-                        "Emc4Core Active (PID ${snapshot?.daemonPid})"
-                    } else {
-                        "Emc4Core Inactive"
-                    },
-                    accentColor = if (active) EmcColors.Emerald else EmcColors.Amber,
-                    backgroundColor = if (active) EmcColors.EmeraldDim else EmcColors.AmberDim
-                )
-                val deviceLabel = snapshot?.specs?.let { "${it.model} · ${it.codename}" } ?: "Memuat..."
-                StatusBadge(
-                    text = deviceLabel,
-                    accentColor = EmcColors.ActionBlue,
-                    backgroundColor = EmcColors.ActionBlueDim
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = if (snap?.daemonActive == true) "Emc4Core Active" else "Emc4Core Standby",
+                            color = EmcColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val detail = when {
+                            snap == null -> "Memuat status daemon..."
+                            snap.daemonActive -> "PID ${snap.daemonPid} · ${snap.bridgeMode.label}"
+                            else -> "Daemon belum aktif (${snap.bridgeMode.label})"
+                        }
+                        Text(
+                            text = detail,
+                            color = EmcColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    StatusPill(
+                        text = when (snap?.bridgeMode) {
+                            BridgeMode.ROOTLESS -> "Rootless Native"
+                            BridgeMode.KSU -> "Module Mode"
+                            else -> "Offline"
+                        },
+                        textColor = when (snap?.bridgeMode) {
+                            BridgeMode.ROOTLESS -> EmcColors.Teal
+                            BridgeMode.KSU -> EmcColors.Cyan
+                            else -> EmcColors.Danger
+                        },
+                        bgColor = when (snap?.bridgeMode) {
+                            BridgeMode.ROOTLESS -> EmcColors.TealDim
+                            BridgeMode.KSU -> EmcColors.CyanDim
+                            else -> EmcColors.DangerDim
+                        }
+                    )
+                }
             }
         }
 
-        val current = snapshot
-        if (current != null) {
-            UsageCard(
-                title = "Memori RAM",
-                usage = current.ram,
-                accentColor = EmcColors.Emerald
-            )
-            UsageCard(
-                title = "Penyimpanan Internal",
-                usage = current.storage,
-                accentColor = EmcColors.ActionBlue
-            )
+        if (snap != null) {
+            item {
+                SectionHeader(title = "Resource & Telemetry")
+            }
 
-            EmcCard {
-                SectionTitle(
-                    title = "Spesifikasi Perangkat",
-                    subtitle = "Pembacaan sistem secara langsung"
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = EmcColors.Stroke)
-                Spacer(modifier = Modifier.height(6.dp))
-                SpecRow("Perangkat", current.specs.model)
-                SpecRow("Codename", current.specs.codename)
-                SpecRow("SoC / Platform", current.specs.soc)
-                SpecRow("HyperOS", current.specs.hyperOs)
-                SpecRow("Android", "${current.specs.androidVersion} (API ${current.specs.apiLevel})")
-                SpecRow("Patch Keamanan", current.specs.securityPatch)
-                SpecRow("Kernel", current.specs.kernel)
-                SpecRow("Build ID", current.specs.buildId)
-                SpecRow(
-                    "Akses Root",
-                    if (current.rootAvailable) "Tersedia (UID 0)" else "Tidak terdeteksi"
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CompactMetricTile(
+                        title = "RAM",
+                        usage = snap.ram,
+                        accent = EmcColors.Cyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactMetricTile(
+                        title = "Storage",
+                        usage = snap.storage,
+                        accent = EmcColors.Amber,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            item {
+                val live = snap.liveStatus
+                val temp = if (live.boardTempC > 0.0) live.boardTempC else live.battTempC
+                EmcCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TelemetryCell(
+                            label = "POWER",
+                            value = String.format(Locale.US, "%.1f W", live.battWatts),
+                            accent = EmcColors.Cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryCell(
+                            label = "TEMP",
+                            value = if (temp > 0.0) String.format(Locale.US, "%.1f°C", temp) else "--",
+                            accent = if (temp >= 43.0) EmcColors.Amber else EmcColors.Teal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryCell(
+                            label = "CURRENT",
+                            value = String.format(Locale.US, "%+d mA", live.battCurrentMa),
+                            accent = EmcColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryCell(
+                            label = "THERMAL",
+                            value = live.activeThermal.uppercase(),
+                            accent = if (live.activeThermalSource == "per_app") EmcColors.Amber else EmcColors.Cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionHeader(
+                    title = "Device Identity",
+                    badgeText = snap.specs.codename.uppercase()
                 )
             }
-        } else {
-            EmcCard {
-                Text(
-                    text = "Memuat informasi sistem...",
-                    color = EmcColors.TextSecondary,
-                    fontSize = 14.sp
-                )
+
+            item {
+                EmcCard {
+                    CompactSpecRow("Model", snap.specs.model)
+                    CompactSpecRow("SoC", snap.specs.soc)
+                    CompactSpecRow("HyperOS", snap.specs.hyperOs)
+                    CompactSpecRow("Android", "${snap.specs.androidVersion} (API ${snap.specs.apiLevel})")
+                    CompactSpecRow("Security Patch", snap.specs.securityPatch)
+                    CompactSpecRow("Kernel", snap.specs.kernel)
+                    CompactSpecRow("Build ID", snap.specs.buildId, showDivider = false)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun UsageCard(
+private fun CompactMetricTile(
     title: String,
     usage: MemoryUsage,
-    accentColor: Color
+    accent: Color,
+    modifier: Modifier = Modifier
 ) {
-    val pctInt = (usage.percent * 100f).toInt().coerceIn(0, 100)
-    EmcCard {
+    EmcCard(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = title,
-                color = EmcColors.TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
+                color = EmcColors.TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "$pctInt%",
-                color = accentColor,
+                text = "${(usage.percent * 100f).roundToInt()}%",
+                color = accent,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                softWrap = false
             )
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
             progress = { usage.percent },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(8.dp)),
-            color = accentColor,
-            trackColor = EmcColors.PillOff
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = accent,
+            trackColor = EmcColors.SurfaceElevated
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = String.format(Locale.US, "Terpakai %.2f / %.2f GB", usage.usedGb, usage.totalGb),
-                color = EmcColors.TextSecondary,
-                fontSize = 12.sp
-            )
-            Text(
-                text = String.format(Locale.US, "Tersedia %.2f GB", usage.freeGb),
-                color = EmcColors.TextSecondary,
-                fontSize = 12.sp
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = String.format(Locale.US, "%.1f / %.1f GB", usage.usedGb, usage.totalGb),
+            color = EmcColors.TextMuted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TelemetryCell(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(EmcColors.SurfaceElevated)
+            .border(1.dp, EmcColors.CardBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            color = EmcColors.TextMuted,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            color = accent,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
