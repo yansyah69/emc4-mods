@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Emc-4 Mods</string>
+    <string name="app_subtitle">Native HyperOS tweak &amp; customization</string>
+    <string name="overlay_channel_name">FPS Monitor Overlay</string>
+    <string name="overlay_channel_desc">Menampilkan overlay real-time FPS, suhu, dan arus baterai</string>
+</resources>
