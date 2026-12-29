@@ -1,6 +1,6 @@
 id=emc4_mods
 name=Emc-4 Mods
-version=v2.2.0-settings
-versionCode=220
+version=v2.3.0-nish-integrity
+versionCode=230
 author=yansyah69
-description=Rootless HyperOS 4 suite for POCO F7 — Settings-embedded UI, no separate app
+description=Rootless HyperOS 4 suite for POCO F7 — Settings-embedded UI + NishTools integrity path

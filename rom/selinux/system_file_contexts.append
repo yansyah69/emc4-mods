@@ -1,0 +1,4 @@
+/system/system/bin/resetprop                                        u:object_r:pif_resetprop_exec:s0
+/system/system/bin/pif_init_props\.sh                               u:object_r:pif_resetprop_exec:s0
+/system/system/etc/init/pif_init_props\.rc                          u:object_r:system_file:s0
+/system/system/lib64/libpif_propvirt\.so                            u:object_r:system_lib_file:s0

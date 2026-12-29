@@ -10,11 +10,14 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Settings-side IPC for /data/system/emc4_mods. Settings runs as
- * android.uid.system / system_app and writes config.json for emc4modsd.
+ * Settings-side IPC for /data/system/emc4_mods and /data/system/pif.
+ * Settings runs as android.uid.system / system_app and writes config.json for
+ * emc4modsd plus keybox.xml / pif.prop for NishTools PifSystemService.
  */
 public final class Emc4ConfigStore {
     public static final String DIR = "/data/system/emc4_mods";
@@ -22,6 +25,11 @@ public final class Emc4ConfigStore {
     public static final String STATUS = DIR + "/status.json";
     public static final String QUEUE = DIR + "/cmd.queue";
     public static final String KEYBOX = DIR + "/keybox.xml";
+
+    // Runtime paths expected by NishTools fw_classes.dex / srv_classes.dex
+    public static final String PIF_DIR = "/data/system/pif";
+    public static final String PIF_KEYBOX = PIF_DIR + "/keybox.xml";
+    public static final String PIF_PROP = PIF_DIR + "/pif.prop";
 
     private Emc4ConfigStore() {}
 
@@ -122,7 +130,7 @@ public final class Emc4ConfigStore {
         JSONObject obj = load();
         JSONArray arr = new JSONArray();
         if (csv != null) {
-            for (String part : csv.split("[,\\n]")) {
+            for (String part : csv.split("[,\n]")) {
                 String item = part.trim();
                 if (!item.isEmpty()) {
                     arr.put(item);
@@ -136,6 +144,10 @@ public final class Emc4ConfigStore {
         }
     }
 
+    public static boolean hasKeybox() {
+        return new File(PIF_KEYBOX).isFile() || new File(KEYBOX).isFile();
+    }
+
     public static String statusSummary() {
         try {
             File file = new File(STATUS);
@@ -146,7 +158,7 @@ public final class Emc4ConfigStore {
             String mode = obj.optString("mode", "unknown");
             int pid = obj.optInt("daemon_pid", 0);
             double temp = obj.optDouble("board_temp_c", obj.optDouble("batt_temp_c", 0));
-            boolean keybox = obj.optBoolean("keybox_present", new File(KEYBOX).isFile());
+            boolean keybox = hasKeybox() || obj.optBoolean("keybox_present", false);
             return "mode=" + mode + " pid=" + pid + " temp=" + temp + "C keybox=" + (keybox ? "yes" : "no");
         } catch (Exception e) {
             return "Status tidak terbaca";
@@ -168,7 +180,25 @@ public final class Emc4ConfigStore {
         }
     }
 
-    public static boolean importKeybox(String xml) {
+    private static void ensurePifDir() {
+        File dir = new File(PIF_DIR);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        dir.setReadable(true, true);
+        dir.setWritable(true, true);
+        dir.setExecutable(true, true);
+    }
+
+    private static void lockPrivateFile(File file) {
+        file.setReadable(false, false);
+        file.setWritable(false, false);
+        file.setExecutable(false, false);
+        file.setReadable(true, true);
+        file.setWritable(true, true);
+    }
+
+    public static synchronized boolean importKeybox(String xml) {
         if (xml == null) {
             return false;
         }
@@ -180,10 +210,137 @@ public final class Emc4ConfigStore {
             return false;
         }
         try {
-            writeFile(new File(KEYBOX), clean);
+            ensurePifDir();
+            File pifKb = new File(PIF_KEYBOX);
+            writeFile(pifKb, clean + "\n");
+            lockPrivateFile(pifKb);
+            try {
+                File dir = new File(DIR);
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File emcKb = new File(KEYBOX);
+                writeFile(emcKb, clean + "\n");
+                lockPrivateFile(emcKb);
+            } catch (Exception ignored) {
+            }
             return true;
         } catch (Exception ignored) {
             return false;
+        }
+    }
+
+    public static synchronized boolean importKeyboxFromPath(String path) {
+        if (path == null || path.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            File src = new File(path.trim());
+            if (!src.isFile()) {
+                return false;
+            }
+            return importKeybox(readFile(src));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static synchronized boolean clearKeybox() {
+        boolean removed = false;
+        File pifKb = new File(PIF_KEYBOX);
+        if (pifKb.exists()) {
+            removed = pifKb.delete() || removed;
+        }
+        File emcKb = new File(KEYBOX);
+        if (emcKb.exists()) {
+            removed = emcKb.delete() || removed;
+        }
+        return removed;
+    }
+
+    public static synchronized String readPifProp() {
+        try {
+            File file = new File(PIF_PROP);
+            if (!file.isFile()) {
+                return "";
+            }
+            return readFile(file).trim();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    public static synchronized boolean writePifProp(String content) {
+        try {
+            ensurePifDir();
+            File target = new File(PIF_PROP);
+            String clean = content == null ? "" : content.replace("\r\n", "\n").trim();
+            writeFile(target, clean.isEmpty() ? "" : clean + "\n");
+            lockPrivateFile(target);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static synchronized boolean syncSpoofToPifProp() {
+        Map<String, String> props = new LinkedHashMap<>();
+        String existing = readPifProp();
+        if (!existing.isEmpty()) {
+            for (String line : existing.split("\n")) {
+                String t = line.trim();
+                if (t.isEmpty() || t.startsWith("#")) {
+                    continue;
+                }
+                int eq = t.indexOf('=');
+                if (eq > 0) {
+                    props.put(t.substring(0, eq).trim(), t.substring(eq + 1).trim());
+                }
+            }
+        }
+        putIfNonEmpty(props, "BRAND", getString("device_spoof_brand", ""));
+        putIfNonEmpty(props, "MANUFACTURER", getString("device_spoof_manufacturer", ""));
+        putIfNonEmpty(props, "MODEL", getString("device_spoof_model", ""));
+        putIfNonEmpty(props, "DEVICE", getString("device_spoof_device", ""));
+        putIfNonEmpty(props, "FINGERPRINT", getString("device_spoof_fingerprint", ""));
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Managed by Emc-4 Mods (Settings -> Integrity & Spoof)\n");
+        for (Map.Entry<String, String> entry : props.entrySet()) {
+            sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+        }
+        return writePifProp(sb.toString());
+    }
+
+    public static String pifPropSummary() {
+        String raw = readPifProp();
+        if (raw.isEmpty()) {
+            return "Belum ada /data/system/pif/pif.prop";
+        }
+        int entries = 0;
+        String fp = "";
+        for (String line : raw.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) {
+                continue;
+            }
+            int eq = t.indexOf('=');
+            if (eq > 0) {
+                entries++;
+                if ("FINGERPRINT".equals(t.substring(0, eq).trim())) {
+                    fp = t.substring(eq + 1).trim();
+                }
+            }
+        }
+        if (!fp.isEmpty()) {
+            return entries + " kunci aktif (" + fp + ")";
+        }
+        return entries + " kunci aktif di /data/system/pif/pif.prop";
+    }
+
+    private static void putIfNonEmpty(Map<String, String> map, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            map.put(key, value.trim());
         }
     }
 
@@ -250,7 +407,7 @@ public final class Emc4ConfigStore {
         if (csv == null) {
             return out;
         }
-        for (String part : csv.split("[,\\n]")) {
+        for (String part : csv.split("[,\n]")) {
             String item = part.trim();
             if (!item.isEmpty()) {
                 out.add(item);

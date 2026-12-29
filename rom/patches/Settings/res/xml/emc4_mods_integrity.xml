@@ -4,19 +4,42 @@
 
     <Preference
         android:key="emc4_keybox_slot"
-        android:summary="Strong Integrity tidak diklaim tanpa keybox valid"
-        android:title="Slot keybox" />
+        android:summary="Kosong — Strong Integrity butuh keybox.xml asli"
+        android:title="Slot keybox (/data/system/pif)" />
+
+    <EditTextPreference
+        android:defaultValue="/sdcard/Download/keybox.xml"
+        android:dialogTitle="Path file keybox.xml"
+        android:key="emc4_import_keybox_path"
+        android:summary="Impor keybox.xml ke /data/system/pif/keybox.xml (0600)"
+        android:title="Impor keybox.xml" />
 
     <Preference
-        android:key="emc4_import_keybox"
-        android:summary="Letakkan file di /data/system/emc4_mods/keybox.xml"
-        android:title="Cara isi keybox" />
+        android:key="emc4_clear_keybox"
+        android:summary="Hapus keybox.xml dari /data/system/pif"
+        android:title="Hapus keybox" />
 
     <SwitchPreference
         android:defaultValue="false"
         android:key="strong_integrity_enabled"
-        android:summary="Aktifkan jalur attestasi native. Tetap butuh keybox.xml asli."
-        android:title="Native attestation hook" />
+        android:summary="Hook KeyStore2 &amp; PIF aktif. Strong butuh keybox valid (KeyboxGenerator hanya imitasi)."
+        android:title="Rootless Integrity Hook" />
+
+    <Preference
+        android:key="emc4_pif_prop_status"
+        android:summary="Memeriksa /data/system/pif/pif.prop"
+        android:title="Status pif.prop" />
+
+    <EditTextPreference
+        android:dialogTitle="Edit /data/system/pif/pif.prop"
+        android:key="emc4_pif_prop_editor"
+        android:summary="Edit baris KEY=VALUE untuk PropImitationHooks"
+        android:title="Edit pif.prop" />
+
+    <Preference
+        android:key="emc4_sync_pif_prop"
+        android:summary="Salin Brand/Model/Device/Fingerprint di bawah ke pif.prop"
+        android:title="Sinkronkan spoof ke pif.prop" />
 
     <SwitchPreference
         android:defaultValue="false"

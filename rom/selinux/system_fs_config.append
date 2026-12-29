@@ -1,0 +1,4 @@
+system/system/bin/resetprop 0 2000 0755
+system/system/bin/pif_init_props.sh 0 2000 0755
+system/system/etc/init/pif_init_props.rc 0 0 0644
+system/system/lib64/libpif_propvirt.so 0 0 0644

@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Apply Emc-4 Mods Phase B/C DNA patches to an unpacked HyperOS 4 tree.
+# Apply Emc-4 Mods v2.3.0-nish-integrity DNA patches to an unpacked HyperOS 4 tree.
+# Includes NishTools rootless integrity hooks + uncompressed DEX payloads.
 # Usage:
 #   ./apply_dna_patches.sh /path/to/dna_unpack
-# Expected inputs inside the unpack (any of these layouts):
-#   system/system/framework/framework.jar
-#   system/system/framework/services.jar
-#   system/system/priv-app/Settings/Settings.apk   or system_ext equivalent
-#   system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk
 set -euo pipefail
 
 UNPACK="${1:-}"
@@ -63,7 +59,10 @@ SYSTEMUI="$(find_one MiuiSystemUI.apk || true)"
 [ -n "$SERVICES" ] || { echo "services.jar not found under $UNPACK" >&2; exit 1; }
 
 decode_and_patch "$FRAMEWORK" "$HERE/framework/apply_framework.py"
+python3 "$HERE/common/nish_dex.py" "$FRAMEWORK" "$HERE/framework/fw_classes.dex" "Lcom/android/internal/pif/PropImitationHooks;"
+
 decode_and_patch "$SERVICES" "$HERE/services/apply_services.py"
+python3 "$HERE/common/nish_dex.py" "$SERVICES" "$HERE/services/srv_classes.dex" "Lcom/android/server/pif/PifSystemService;"
 
 if [ -n "$SETTINGS" ]; then
   decode_and_patch "$SETTINGS" "$HERE/Settings/apply_settings.py"
@@ -78,6 +77,6 @@ else
 fi
 
 "$HERE/cleanup_odex.sh" "$UNPACK"
-echo "DNA patches complete. UI is inside Settings.apk — no separate Emc-4 Mods app."
+echo "DNA patches complete (v2.3.0-nish-integrity). UI is inside Settings.apk — no separate Emc-4 Mods or PifManager APK."
 echo "Re-sign is not required when CorePatch is active."
 echo "Remove leftover *.fsv_meta next to replaced jars/apks if DNA did not do so."
