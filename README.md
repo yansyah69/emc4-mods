@@ -1,5 +1,7 @@
 # Emc-4 Mods — Phase A (v2.0.0-phaseA)
 
+This repository also ships **EMC4 Backup** (`:backup`), a root ARM64 full-data backup/restore app with a MIUIX HyperOS UI. See the section below.
+
 Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** with 90W HyperCharge Turbo support.
 
 ## What's New in Phase A (`v2.0.0-phaseA`)
@@ -15,3 +17,15 @@ Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** 
 4. **90W HyperCharge Control, Bypass Charging, Unlock 120 FPS, Disable Thermal Dimming, Monet Color Engine (Rootless IPC), & FPS Monitor Overlay**.
 5. **Phase B & C Ready**:
    - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
+
+## EMC4 Backup (`:backup`, v1.0.0)
+
+Aplikasi root ARM64 untuk cadangan dan pemulihan data aplikasi secara penuh, dengan UI MIUIX bergaya HyperOS.
+
+- Backup/restore cepat: mode **Kilat** (tar tanpa kompresi) dan **Turbo** (zstd/lz4/gzip).
+- Menyimpan data CE/DE, APK, Android/data, OBB, dan media agar sesi login aplikasi tetap ada setelah restore di perangkat yang sama.
+- Aplikasi dihentikan dulu, lalu UID, izin runtime, dan konteks SELinux dikembalikan.
+- Arsip lokal di `/data/media/0/EMC4Backup`. Tidak ada unggahan data.
+- Setelah factory reset, aplikasi yang terikat Android Keystore tetap bisa meminta masuk ulang karena kunci perangkat ikut hilang.
+
+Build: `gradle :backup:assembleRelease`

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EMC4 Backup</string>
+    <string name="job_channel_name">Proses cadangan</string>
+    <string name="job_channel_desc">Menampilkan progres backup dan restore data aplikasi</string>
+</resources>

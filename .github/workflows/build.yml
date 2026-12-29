@@ -29,20 +29,22 @@ jobs:
       - name: Set up Android SDK (API 35)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-37.0" "build-tools;35.0.0" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.3.1"
 
       - name: Build Release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :backup:assembleRelease --no-daemon --stacktrace
 
       - name: Validate shell scripts
         run: |
-          bash -n module/bin/emc4modsd module/service.sh module/customize.sh scripts/package_module.sh
+          bash -n module/bin/emc4modsd module/service.sh module/customize.sh scripts/package_module.sh scripts/test_backup_engine.sh backup/src/main/assets/emc4backup.sh
           shellcheck -S warning module/bin/emc4modsd module/service.sh module/customize.sh scripts/package_module.sh
+          chmod +x scripts/test_backup_engine.sh backup/src/main/assets/emc4backup.sh
+          ./scripts/test_backup_engine.sh
 
       - name: Package KernelSU Module & Inside-ROM Archives
         env:
@@ -84,4 +86,11 @@ jobs:
           path: |
             dist/Emc4Mods-InsideROM-*.zip
             dist/Emc4Mods-InsideROM-*.zip.sha256
+          if-no-files-found: error
+
+      - name: Upload EMC4 Backup APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Emc4Backup-APK
+          path: backup/build/outputs/apk/release/backup-release.apk
           if-no-files-found: error
