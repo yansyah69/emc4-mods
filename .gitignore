@@ -10,6 +10,11 @@ local.properties
 *.aab
 *.zip
 *.sha256
+native/out/
+rom/system_ext/bin/emc4modsd
+rom/system_ext/lib64/
+**/__pycache__/
+*.pyc
 
 # IDE
 .idea/

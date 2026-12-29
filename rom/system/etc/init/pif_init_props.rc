@@ -1,0 +1,63 @@
+# Emc-4 Mods v2.3.0-nish-integrity — NishTools rootless boot property masking
+# Runs under confined SELinux domain u:r:pif_resetprop:s0
+# Attribution: NishTools (https://github.com/nischay12089/NishTools)
+
+service pif_init_early /system/bin/pif_init_props.sh early
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
+service pif_init_usb /system/bin/pif_init_props.sh usb
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
+service pif_init_late /system/bin/pif_init_props.sh late
+    class core
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    oneshot
+    disabled
+
+service pif_init_watch /system/bin/pif_init_props.sh watch
+    class late_start
+    user root
+    group root
+    capabilities DAC_OVERRIDE DAC_READ_SEARCH
+    seclabel u:r:pif_resetprop:s0
+    disabled
+
+on post-fs-data
+    mkdir /data/system/pif 0700 system system
+    chmod 0700 /data/system/pif
+    chcon u:object_r:pif_data_file:s0 /data/system/pif
+    restorecon_recursive /data/system/pif
+    start pif_init_early
+
+on boot
+    start pif_init_usb
+
+on property:persist.sys.nischaydebug=1
+    start pif_init_usb
+    setprop sys.usb.config mtp,adb
+    start adbd
+
+on property:persist.sys.nischaydebug=0
+    start pif_init_usb
+    stop adbd
+    setprop sys.usb.config mtp
+    setprop vendor.usb.config mtp
+
+on property:sys.boot_completed=1
+    start pif_init_late
+    start pif_init_watch

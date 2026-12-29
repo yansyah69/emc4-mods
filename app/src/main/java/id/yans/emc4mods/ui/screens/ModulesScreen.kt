@@ -43,7 +43,6 @@ import id.yans.emc4mods.data.SystemMonitor
 import id.yans.emc4mods.ui.components.CompactActionButton
 import id.yans.emc4mods.ui.components.CompactToggleRow
 import id.yans.emc4mods.ui.components.EmcCard
-import id.yans.emc4mods.ui.components.RoadmapRow
 import id.yans.emc4mods.ui.components.SectionHeader
 import id.yans.emc4mods.ui.components.SegmentedOptionRow
 import id.yans.emc4mods.ui.components.StatusPill
@@ -269,41 +268,102 @@ fun ModulesScreen(
         }
 
         item {
-            SectionHeader(title = "Native System & HyperIsland Roadmap")
+            SectionHeader(
+                title = "Phase B · Native System",
+                badgeText = "HOOKS",
+                badgeColor = EmcColors.Cyan,
+                badgeBg = EmcColors.CyanDim
+            )
         }
 
         item {
             EmcCard {
-                RoadmapRow(
-                    title = "CorePatch (Signature Verification)",
-                    subtitle = "Hook native services.jar untuk downgrade & modifikasi APK sistem.",
-                    phaseLabel = "Phase B"
+                CompactToggleRow(
+                    title = "CorePatch",
+                    subtitle = "Izinkan APK sistem yang diubah/resign. Wajib untuk Settings & SystemUI.",
+                    checked = config.corepatchEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(corepatchEnabled = enabled) }
+                    }
                 )
-                RoadmapRow(
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
                     title = "Disable Flag Secure",
-                    subtitle = "Izinkan screenshot dan screen record di seluruh aplikasi.",
-                    phaseLabel = "Phase B"
+                    subtitle = "Izinkan screenshot/rekam layar. Kosongkan daftar app = semua aplikasi.",
+                    checked = config.disableFlagSecure,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(disableFlagSecure = enabled) }
+                    },
+                    accentColor = EmcColors.Amber
                 )
-                RoadmapRow(
-                    title = "Device & Game Spoofer",
-                    subtitle = "Spoof identitas perangkat per aplikasi secara native tanpa modul.",
-                    phaseLabel = "Phase B"
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
+                    title = "Device Spoofer",
+                    subtitle = "Spoof Build + properti native untuk app target. Isi field di tab Integrity.",
+                    checked = config.deviceSpoofEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(deviceSpoofEnabled = enabled) }
+                    }
                 )
-                RoadmapRow(
+            }
+        }
+
+        item {
+            SectionHeader(
+                title = "Phase C · SystemUI & Island",
+                badgeText = "SYSTEMUI",
+                badgeColor = EmcColors.Amber,
+                badgeBg = EmcColors.AmberDim
+            )
+        }
+
+        item {
+            EmcCard {
+                CompactToggleRow(
                     title = "Hide Privacy Dot",
-                    subtitle = "Sembunyikan indikator titik hijau kamera/mikrofon di status bar.",
-                    phaseLabel = "Phase C"
+                    subtitle = "Sembunyikan titik hijau kamera/mikrofon di status bar.",
+                    checked = config.hidePrivacyDot,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(hidePrivacyDot = enabled) }
+                    }
                 )
-                RoadmapRow(
-                    title = "HyperIsland Dynamic Glow & Charging Island",
-                    subtitle = "Kustomisasi efek glow, animasi charger 90W, dan Media Progress Style.",
-                    phaseLabel = "Phase C"
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
+                    title = "HyperIsland Glow",
+                    subtitle = "Aktifkan efek glow Dynamic Island sesuai config.",
+                    checked = config.hyperislandGlow,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(hyperislandGlow = enabled) }
+                    },
+                    accentColor = EmcColors.Amber
                 )
-                RoadmapRow(
-                    title = "iOS Glass Control Center",
-                    subtitle = "Tweak MiuiSystemUI untuk gaya blur transparan & ikon notifikasi berwarna.",
-                    phaseLabel = "Phase C",
-                    showDivider = false
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
+                    title = "Media Island",
+                    subtitle = "Kontrol tampilan media island HyperOS.",
+                    checked = config.hyperislandMedia,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(hyperislandMedia = enabled) }
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
+                    title = "Charging Island",
+                    subtitle = "Tampilkan island saat pengisian 90W.",
+                    checked = config.hyperislandCharging,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(hyperislandCharging = enabled) }
+                    },
+                    accentColor = EmcColors.Amber
+                )
+                Spacer(Modifier.height(10.dp))
+                CompactToggleRow(
+                    title = "Media Progress Style",
+                    subtitle = "Gaya progress bar media di notification shade.",
+                    checked = config.mediaProgressStyle,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(mediaProgressStyle = enabled) }
+                    }
                 )
             }
         }

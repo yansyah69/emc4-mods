@@ -1,34 +1,119 @@
-Emc-4 Mods v2.0.0-phaseA — Panduan Pasang Inside-ROM (DNA Unpack/Repack)
-========================================================================
-Mode: 100% Non-Root / Rootless Inside-ROM (tanpa su, KSU, Magisk, Zygisk, LSPosed)
-Target: POCO F7 (onyx / SM8735) · HyperOS 4 (Android 17)
+===========================================================================
+Emc-4 Mods v2.3.0-nish-integrity — Inside-ROM DNA Install Guide (ID / EN)
+Target: POCO F7 (onyx / SM8735) — HyperOS 4 (Android 16/17) — Rootless
+UI embedded in Settings.apk — NO Emc4Mods.apk, NO PifManager.apk
+===========================================================================
 
-1. SALIN FILE KE FOLDER UNPACK ROM (system_ext/)
-   Salin isi folder system_ext/ dari zip ini ke partisi system_ext/ hasil unpack DNA:
-   - system_ext/priv-app/Emc4Mods/Emc4Mods.apk                      (mode 0644)
-   - system_ext/etc/permissions/privapp-permissions-emc4mods.xml    (mode 0644)
-   - system_ext/etc/init/init.emc4mods.rc                           (mode 0644)
-   - system_ext/xbin/emc4modsd                                      (mode 0755)
+Attribution / Kredit:
+- Jalur rootless Play Integrity, KeyStore2/AndroidKeyStoreSpi hooks,
+  PropImitationHooks, PifSystemService, libpif_propvirt.so, dan boot-prop
+  masking (resetprop / pif_init_props) diintegrasikan dari proyek NishTools
+  oleh nischay12089: https://github.com/nischay12089/NishTools
 
-2. TAMBAHKAN BARIS KE config/system_ext_file_contexts
-   /system_ext/priv-app/Emc4Mods(/.*)?                                  u:object_r:system_file:s0
-   /system_ext/etc/permissions/privapp-permissions-emc4mods\.xml        u:object_r:system_file:s0
-   /system_ext/etc/init/init\.emc4mods\.rc                              u:object_r:system_file:s0
-   /system_ext/xbin/emc4modsd                                           u:object_r:emc4modsd_exec:s0
+CATATAN PENTING INTEGRITY (ID):
+- MEETS_STRONG_INTEGRITY TETAP MEMBUTUHKAN file keybox.xml yang asli, valid,
+  dan belum dicabut Google, diimpor ke /data/system/pif/keybox.xml lewat
+  Settings -> Emc-4 Mods -> Integrity & Spoof.
+- Class KeyboxGenerator di dalam srv_classes.dex HANYA jalur imitasi/software
+  attestation dan TIDAK dapat men-generate kunci RKP Google yang asli.
+- Flag remote_provisioning.enable_rkpd=true hanya menjaga daemon RKP tetap
+  aktif, bukan membuat keybox baru.
 
-3. TAMBAHKAN BARIS KE config/system_ext_fs_config
-   system_ext/priv-app/Emc4Mods 0 0 0755
-   system_ext/priv-app/Emc4Mods/Emc4Mods.apk 0 0 0644
-   system_ext/etc/permissions/privapp-permissions-emc4mods.xml 0 0 0644
-   system_ext/etc/init/init.emc4mods.rc 0 0 0644
-   system_ext/xbin/emc4modsd 0 0 0755
+IMPORTANT INTEGRITY NOTE (EN):
+- MEETS_STRONG_INTEGRITY STILL REQUIRES a real, valid, unrevoked keybox.xml
+  imported to /data/system/pif/keybox.xml via Settings -> Emc-4 Mods ->
+  Integrity & Spoof.
+- KeyboxGenerator inside srv_classes.dex is software/imitation-only and does
+  NOT generate genuine Google RKP keys.
+- Setting remote_provisioning.enable_rkpd=true only keeps rkpd enabled; it
+  does not mint a keybox.
 
-4. SELINUX POLICY (selinux/emc4mods.cil)
-   Gabungkan isi selinux/emc4mods.cil ke system_ext/etc/selinux/system_ext_sepolicy.cil
-   dan pastikan odm/etc/selinux/precompiled_sepolicy dikompilasi ulang (akan dibantu
-   otomatis saat Fase B/C setelah file SELinux ROM dikirim).
+---------------------------------------------------------------------------
+[INDONESIA] Langkah Pasang ke Hasil Unpack DNA
+---------------------------------------------------------------------------
+0. Persiapan
+   - DNA unpack untuk partisi system dan system_ext.
+   - apktool + Java 17 + Python 3.
+   - Jangan flash ROM sebelum Langkah 7 selesai.
 
-5. REPACK & FLASH
-   - Tidak ada modifikasi framework.jar / services.jar pada Fase A, jadi ODEX bawaan
-     HyperOS 4 tetap 100% utuh dan bebas jitter.
-   - Setelah boot, buka aplikasi Emc-4 Mods: badge header akan menampilkan "ROOTLESS".
+1. Salin file ke partisi system_ext (Emc-4 Mods daemon & lib)
+   - system_ext/etc/init/init.emc4mods.rc     -> 0644 (0:0)
+   - system_ext/bin/emc4modsd                 -> 0755 (0:2000)
+   - system_ext/bin/emc4modsd.sh              -> 0755 (0:2000)
+   - system_ext/lib64/libemc4native.so        -> 0644 (0:0)
+
+2. Salin file ke partisi system (NishTools rootless integrity)
+   (Pada HyperOS 4 system-as-root, path DNA adalah system/system/...)
+   - system/etc/init/pif_init_props.rc        -> system/system/etc/init/pif_init_props.rc (0644, 0:0)
+   - system/bin/resetprop                     -> system/system/bin/resetprop              (0755, 0:2000)
+   - system/bin/pif_init_props.sh             -> system/system/bin/pif_init_props.sh      (0755, 0:2000)
+   - system/lib64/libpif_propvirt.so          -> system/system/lib64/libpif_propvirt.so   (0644, 0:0)
+   Catatan: fw_classes.dex memuat /system/lib64/libpif_propvirt.so secara
+   langsung, jadi file ini WAJIB berada di partisi system (bukan system_ext).
+   Jangan salin Emc4Mods.apk ataupun PifManager.apk.
+
+3. Tambah config DNA (file_contexts & fs_config)
+   - Tempel selinux/system_ext_file_contexts.append -> config/system_ext_file_contexts
+   - Tempel selinux/system_ext_fs_config.append     -> config/system_ext_fs_config
+   - Tempel selinux/system_file_contexts.append     -> config/system_file_contexts
+   - Tempel selinux/system_fs_config.append         -> config/system_fs_config
+   - Tempel selinux/plat_file_contexts.append       -> system/system/etc/selinux/plat_file_contexts
+
+4. SELinux (WAJIB — mencegah bootloop di mode Enforcing)
+   - Gabungkan seluruh isi selinux/emc4mods.cil (sudah mencakup domain
+     emc4modsd, pif_resetprop, dan tipe pif_data_file) ke:
+     system_ext/etc/selinux/system_ext_sepolicy.cil
+   - Rebuild odm/etc/selinux/precompiled_sepolicy (policy v30), atau hapus
+     precompiled_sepolicy agar init mengompilasi ulang via secilc saat boot.
+
+5. Patch framework.jar, services.jar, Settings.apk, MiuiSystemUI.apk
+   Jalankan:
+     bash patches/apply_dna_patches.sh /path/ke/hasil_unpack_DNA
+   Script ini otomatis:
+   - Menerapkan hook Emc-4 + NishTools (PropImitationHooks, KeyboxImitationHooks)
+     ke framework.jar lalu menyisipkan fw_classes.dex (ZIP_STORED).
+   - Menerapkan CorePatch + FLAG_SECURE + NishTools PifSystemService (0x50494601)
+     ke services.jar lalu menyisipkan srv_classes.dex (ZIP_STORED).
+   - Menanamkan UI Emc-4 Mods (termasuk impor keybox & editor pif.prop) ke
+     Settings.apk tanpa APK terpisah.
+   - Menanamkan gate Privacy Dot & HyperIsland ke MiuiSystemUI.apk.
+
+6. Bersihkan ART/odex/fs-verity lama
+   Sudah dipanggil otomatis oleh apply_dna_patches.sh (patches/cleanup_odex.sh).
+   Pastikan boot-framework.{art,oat,vdex}, services.jar.prof, dan *.fsv_meta
+   untuk jar/apk yang diubah sudah terhapus.
+
+7. Repack, flash, dan verifikasi
+   - Repack system + system_ext di DNA (nonaktifkan verity di vbmeta bila perlu).
+   - Flash lewat OrangeFox (backup boot.img & data penting dulu).
+   - Verifikasi via ADB setelah boot:
+       adb shell getenforce                                # Enforcing
+       adb shell ps -AZ | grep emc4                        # u:r:emc4modsd:s0
+       adb shell getprop ro.boot.verifiedbootstate         # green
+       adb shell getprop ro.boot.vbmeta.device_state       # locked
+       adb shell getprop remote_provisioning.enable_rkpd   # true
+   - Buka Settings -> Emc-4 Mods -> Integrity & Spoof:
+     * Impor keybox.xml ke /data/system/pif/keybox.xml (mode 0600)
+     * Edit atau sinkronkan /data/system/pif/pif.prop
+
+---------------------------------------------------------------------------
+[ENGLISH] DNA Unpack / Repack Install Steps
+---------------------------------------------------------------------------
+1. Copy system_ext/ files (init.emc4mods.rc, emc4modsd, emc4modsd.sh,
+   libemc4native.so) into your unpacked system_ext partition.
+2. Copy system/ files (pif_init_props.rc, resetprop, pif_init_props.sh,
+   libpif_propvirt.so) into system/system/ of your unpacked system partition.
+   Do NOT ship Emc4Mods.apk or PifManager.apk.
+3. Append selinux/system_ext_{file_contexts,fs_config}.append,
+   selinux/system_{file_contexts,fs_config}.append, and
+   selinux/plat_file_contexts.append to the corresponding DNA/ROM files.
+4. Merge selinux/emc4mods.cil (includes emc4modsd, pif_resetprop, and
+   pif_data_file) into system_ext_sepolicy.cil and rebuild
+   odm/etc/selinux/precompiled_sepolicy (or drop stale precompiled_sepolicy
+   so init recompiles via secilc on boot).
+5. Run: bash patches/apply_dna_patches.sh /path/to/dna_unpack
+   This patches framework.jar (+ appends fw_classes.dex ZIP_STORED),
+   services.jar (+ appends srv_classes.dex ZIP_STORED), Settings.apk, and
+   MiuiSystemUI.apk, then runs cleanup_odex.sh.
+6. Repack, flash via OrangeFox, and configure /data/system/pif/keybox.xml
+   and /data/system/pif/pif.prop from Settings -> Emc-4 Mods -> Integrity & Spoof.

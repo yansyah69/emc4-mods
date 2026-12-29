@@ -1,17 +1,30 @@
-# Emc-4 Mods — Phase A (v2.0.0-phaseA)
+# Emc-4 Mods — Settings-embedded UI + NishTools Integrity (v2.3.0-nish-integrity)
 
-Rootless-ready native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)** with 90W HyperCharge Turbo support.
+Rootless native HyperOS 4 control suite for **POCO F7 (`onyx` / SM8735)**.
 
-## What's New in Phase A (`v2.0.0-phaseA`)
+## What's New (`v2.3.0-nish-integrity`)
 
-1. **Original Compact Carbon-Cyan-Amber UI**:
-   - Distinct dark-carbon canvas (`#07090D`), crisp bordered cards (`#10151E` / `#1D2636`), Electric Cyan (`#06B6D4`) & Warm Amber (`#F59E0B`) accents, compact top bar with live mode + temp badges, and sleek docked bottom navigation bar.
-   - Zero text-list collisions: every row enforces weighted text columns, `maxLines`, and `TextOverflow.Ellipsis`.
-2. **100% Rootless Inside-ROM Architecture (DNA Ready)**:
-   - `init.emc4mods.rc` launches `/system_ext/xbin/emc4modsd` as `root` on boot and exposes `/data/system/emc4_mods/` (`status.json`, `config.json`, `cmd.queue`) to `Emc4Mods` priv-app without `su`.
-   - Automatic fallback to KernelSU/Magisk module mode (`/data/adb/emc4_mods/`) for rapid testing before ROM repack.
-3. **Working Per-App Thermal Game Profile**:
-   - Configure `Stock` / `Balanced` / `Gaming` / `Extreme` per installed app via searchable modal; `emc4modsd` automatically applies the app's thermal profile when foregrounded and restores the global profile on exit.
-4. **90W HyperCharge Control, Bypass Charging, Unlock 120 FPS, Disable Thermal Dimming, Monet Color Engine (Rootless IPC), & FPS Monitor Overlay**.
-5. **Phase B & C Ready**:
-   - Keybox slot (`keybox.xml`), FuseHide storage paths/targets, and HMA target apps persisted cleanly in `config.json` for the upcoming native hook engine (`libemc4native.so`).
+1. **Integrated NishTools rootless integrity path** (attribution: [NishTools](https://github.com/nischay12089/NishTools) by `nischay12089`):
+   - `framework.jar`: `PropImitationHooks` (`Instrumentation.newApplication`, `ApplicationPackageManager.hasSystemFeature`) + `KeyboxImitationHooks` (`KeyStore2`, `KeyStoreSecurityLevel`, `AndroidKeyStoreSpi`) + uncompressed `fw_classes.dex`.
+   - `services.jar`: `ActivityManagerService.onTransact` (`0x50494601`) -> `PifSystemService.handleTransact` + uncompressed `srv_classes.dex`.
+   - `/system`: `resetprop`, `pif_init_props.sh`, `pif_init_props.rc`, `libpif_propvirt.so`, and confined SELinux domain `pif_resetprop` + `pif_data_file`.
+   - Boot property masking: `verifiedbootstate=green`, `vbmeta.device_state=locked`, `warranty_bit=0`, `remote_provisioning.enable_rkpd=true`, `persist.device_config.remote_key_provisioning_native.enable_rkpd=true`.
+2. **Settings-embedded Integrity UI — NO separate APK.**
+   - Neither `Emc4Mods.apk` nor `PifManager.apk` is shipped.
+   - **Settings -> Emc-4 Mods -> Integrity & Spoof** imports `keybox.xml` into `/data/system/pif/keybox.xml` (mode `0600`) and manages `/data/system/pif/pif.prop`.
+   - Emc-4 Mods daemon config remains at `/data/system/emc4_mods/config.json`.
+3. **Honest Strong Integrity note:**
+   - `MEETS_STRONG_INTEGRITY` **still requires a real, valid, unrevoked `keybox.xml`**.
+   - `KeyboxGenerator` inside `srv_classes.dex` is software/imitation-only and cannot generate genuine Google RKP keys.
+
+## Install
+
+Inside-ROM DNA steps (Indonesian/English): [`rom/DNA_INSTALL_GUIDE.txt`](rom/DNA_INSTALL_GUIDE.txt).
+
+## Build
+
+```bash
+./scripts/build_native.sh
+./scripts/build_settings_smali.sh
+./scripts/package_module.sh v2.3.0-nish-integrity
+```

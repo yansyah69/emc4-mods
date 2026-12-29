@@ -43,6 +43,7 @@ import id.yans.emc4mods.data.EmcConfig
 import id.yans.emc4mods.data.InstalledAppInfo
 import id.yans.emc4mods.data.SystemMonitor
 import id.yans.emc4mods.ui.components.CompactActionButton
+import id.yans.emc4mods.ui.components.CompactToggleRow
 import id.yans.emc4mods.ui.components.EmcCard
 import id.yans.emc4mods.ui.components.SectionHeader
 import id.yans.emc4mods.ui.components.StatusPill
@@ -102,7 +103,7 @@ fun HmaScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Konfigurasi disimpan ke config.json dan siap dibaca Native Hook Engine (Fase B) tanpa LSPosed.",
+                            text = "Hook native membaca config.json. FuseHide Fase B bersifat best-effort; MediaProvider menyusul.",
                             color = EmcColors.TextSecondary,
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
@@ -111,9 +112,9 @@ fun HmaScreen(
                         )
                     }
                     StatusPill(
-                        text = "READY",
-                        textColor = EmcColors.Cyan,
-                        bgColor = EmcColors.CyanDim
+                        text = if (config.hmaEnabled || config.fuseHideEnabled) "ACTIVE" else "IDLE",
+                        textColor = if (config.hmaEnabled || config.fuseHideEnabled) EmcColors.Teal else EmcColors.Cyan,
+                        bgColor = if (config.hmaEnabled || config.fuseHideEnabled) EmcColors.TealDim else EmcColors.CyanDim
                     )
                 }
             }
@@ -128,6 +129,15 @@ fun HmaScreen(
 
         item {
             EmcCard {
+                CompactToggleRow(
+                    title = "Aktifkan FuseHide",
+                    subtitle = "Sembunyikan path untuk app target. Filter FUSE sistem butuh MediaProvider.",
+                    checked = config.fuseHideEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(fuseHideEnabled = enabled) }
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PRESET_STORAGE_PATHS.chunked(2).forEach { pair ->
                         Row(
@@ -288,6 +298,16 @@ fun HmaScreen(
 
         item {
             EmcCard {
+                CompactToggleRow(
+                    title = "Aktifkan HMA",
+                    subtitle = "Sembunyikan Magisk/KSU/LSPosed/Emc-4 dari aplikasi target.",
+                    checked = config.hmaEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig { it.copy(hmaEnabled = enabled) }
+                    },
+                    accentColor = EmcColors.Teal
+                )
+                Spacer(Modifier.height(10.dp))
                 if (config.hmaTargetApps.isEmpty()) {
                     Text(
                         text = "Belum ada aplikasi target (mis. m-banking / e-wallet). Pilih aplikasi di bawah.",

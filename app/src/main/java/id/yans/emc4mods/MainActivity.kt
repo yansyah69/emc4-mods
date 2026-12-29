@@ -125,7 +125,10 @@ private fun Emc4ModsApp() {
         ) {
             when (selectedTab) {
                 EmcTab.HOME -> HomeScreen()
-                EmcTab.INTEGRITY -> IntegrityScreen()
+                EmcTab.INTEGRITY -> IntegrityScreen(
+                    config = config,
+                    onUpdateConfig = ::updateConfig
+                )
                 EmcTab.MODULES -> ModulesScreen(
                     config = config,
                     onUpdateConfig = ::updateConfig
