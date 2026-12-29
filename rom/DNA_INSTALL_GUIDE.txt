@@ -1,0 +1,34 @@
+Emc-4 Mods v2.0.0-phaseA — Panduan Pasang Inside-ROM (DNA Unpack/Repack)
+========================================================================
+Mode: 100% Non-Root / Rootless Inside-ROM (tanpa su, KSU, Magisk, Zygisk, LSPosed)
+Target: POCO F7 (onyx / SM8735) · HyperOS 4 (Android 17)
+
+1. SALIN FILE KE FOLDER UNPACK ROM (system_ext/)
+   Salin isi folder system_ext/ dari zip ini ke partisi system_ext/ hasil unpack DNA:
+   - system_ext/priv-app/Emc4Mods/Emc4Mods.apk                      (mode 0644)
+   - system_ext/etc/permissions/privapp-permissions-emc4mods.xml    (mode 0644)
+   - system_ext/etc/init/init.emc4mods.rc                           (mode 0644)
+   - system_ext/xbin/emc4modsd                                      (mode 0755)
+
+2. TAMBAHKAN BARIS KE config/system_ext_file_contexts
+   /system_ext/priv-app/Emc4Mods(/.*)?                                  u:object_r:system_file:s0
+   /system_ext/etc/permissions/privapp-permissions-emc4mods\.xml        u:object_r:system_file:s0
+   /system_ext/etc/init/init\.emc4mods\.rc                              u:object_r:system_file:s0
+   /system_ext/xbin/emc4modsd                                           u:object_r:emc4modsd_exec:s0
+
+3. TAMBAHKAN BARIS KE config/system_ext_fs_config
+   system_ext/priv-app/Emc4Mods 0 0 0755
+   system_ext/priv-app/Emc4Mods/Emc4Mods.apk 0 0 0644
+   system_ext/etc/permissions/privapp-permissions-emc4mods.xml 0 0 0644
+   system_ext/etc/init/init.emc4mods.rc 0 0 0644
+   system_ext/xbin/emc4modsd 0 0 0755
+
+4. SELINUX POLICY (selinux/emc4mods.cil)
+   Gabungkan isi selinux/emc4mods.cil ke system_ext/etc/selinux/system_ext_sepolicy.cil
+   dan pastikan odm/etc/selinux/precompiled_sepolicy dikompilasi ulang (akan dibantu
+   otomatis saat Fase B/C setelah file SELinux ROM dikirim).
+
+5. REPACK & FLASH
+   - Tidak ada modifikasi framework.jar / services.jar pada Fase A, jadi ODEX bawaan
+     HyperOS 4 tetap 100% utuh dan bebas jitter.
+   - Setelah boot, buka aplikasi Emc-4 Mods: badge header akan menampilkan "ROOTLESS".
