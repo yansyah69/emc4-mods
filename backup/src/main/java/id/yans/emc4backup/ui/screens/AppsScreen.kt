@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import id.yans.emc4backup.ui.components.AppIcon
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -113,6 +114,11 @@ fun AppsScreen(
                         Checkbox(
                             state = if (app.packageName in selected) ToggleableState.On else ToggleableState.Off,
                             onClick = { onToggle(app.packageName) }
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        AppIcon(
+                            packageName = app.packageName,
+                            labelHint = app.label
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {

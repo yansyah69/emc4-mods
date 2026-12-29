@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">EMC4 Backup</string>
-    <string name="job_channel_name">Proses cadangan</string>
-    <string name="job_channel_desc">Menampilkan progres backup dan restore data aplikasi</string>
+    <string name="job_channel_name">Progres cadangan</string>
+    <string name="job_channel_desc">Menampilkan aplikasi yang sedang di-backup atau di-restore</string>
+    <string name="job_result_channel_name">Hasil cadangan</string>
+    <string name="job_result_channel_desc">Memberitahu saat backup atau restore selesai</string>
 </resources>

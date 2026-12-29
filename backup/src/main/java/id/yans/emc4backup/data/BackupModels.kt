@@ -50,6 +50,7 @@ data class ProbeStatus(
 
 data class ArchiveApp(
     val packageName: String,
+    val label: String = "",
     val bytes: Long,
     val createdAt: Long,
     val flags: String,
@@ -62,13 +63,15 @@ data class BackupArchive(
     val createdAt: Long,
     val appCount: Int,
     val bytes: Long,
-    val apps: List<ArchiveApp>
+    val apps: List<ArchiveApp>,
+    val flags: String = ""
 )
 
 data class JobProgress(
     val running: Boolean = false,
     val title: String = "",
     val packageName: String = "",
+    val packageLabel: String = "",
     val stage: String = "",
     val current: Int = 0,
     val total: Int = 0,
@@ -77,5 +80,13 @@ data class JobProgress(
     val finished: Boolean = false,
     val successCount: Int = 0,
     val failCount: Int = 0,
-    val error: String? = null
-)
+    val error: String? = null,
+    val action: String = ""
+) {
+    fun safePercent(): Float {
+        val value = percent
+        return if (value.isNaN() || value.isInfinite()) 0f else value.coerceIn(0f, 1f)
+    }
+
+    fun displayName(): String = packageLabel.ifBlank { packageName }
+}

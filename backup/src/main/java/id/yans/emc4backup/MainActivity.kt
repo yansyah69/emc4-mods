@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.yans.emc4backup.data.AppCatalog
+import id.yans.emc4backup.data.AppLog
 import id.yans.emc4backup.data.BackupArchive
 import id.yans.emc4backup.data.BackupEngine
 import id.yans.emc4backup.data.BackupPrefs
@@ -35,6 +36,7 @@ import id.yans.emc4backup.ui.BackupIcons
 import id.yans.emc4backup.ui.screens.AppsScreen
 import id.yans.emc4backup.ui.screens.ArchiveScreen
 import id.yans.emc4backup.ui.screens.HomeScreen
+import id.yans.emc4backup.ui.screens.LogScreen
 import id.yans.emc4backup.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -53,12 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        requestNotifyPermission()
         setContent {
             val controller = remember {
                 ThemeController(
@@ -67,8 +64,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
             MiuixTheme(controller = controller) {
-                BackupRoot()
+                BackupRoot(onNeedNotifyPermission = { requestNotifyPermission() })
             }
+        }
+    }
+
+    private fun requestNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }
@@ -77,11 +83,12 @@ private enum class BackupTab(val label: String) {
     HOME("Beranda"),
     APPS("Aplikasi"),
     ARCHIVE("Arsip"),
+    LOG("Log"),
     SETTINGS("Setelan")
 }
 
 @Composable
-private fun BackupRoot() {
+private fun BackupRoot(onNeedNotifyPermission: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
@@ -91,6 +98,7 @@ private fun BackupRoot() {
     var archives by remember { mutableStateOf<List<BackupArchive>>(emptyList()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val progress by BackupEngine.progress.collectAsStateWithLifecycle()
+    val logs by AppLog.entries.collectAsStateWithLifecycle()
 
     fun persist(next: BackupSettings) {
         settings = next
@@ -112,6 +120,7 @@ private fun BackupRoot() {
     LaunchedEffect(progress.finished, progress.running) {
         if (progress.finished && !progress.running) {
             archives = BackupEngine.listArchives(settings.backupRoot)
+            apps = AppCatalog.load(context, settings.flags.includeSystemApps)
         }
     }
 
@@ -128,6 +137,7 @@ private fun BackupRoot() {
                             BackupTab.HOME -> BackupIcons.Home
                             BackupTab.APPS -> BackupIcons.Apps
                             BackupTab.ARCHIVE -> BackupIcons.Archive
+                            BackupTab.LOG -> BackupIcons.Log
                             BackupTab.SETTINGS -> BackupIcons.Settings
                         },
                         label = item.label
@@ -165,6 +175,7 @@ private fun BackupRoot() {
                 onClear = { selected = emptySet() },
                 onBackup = {
                     if (selected.isNotEmpty() && !progress.running) {
+                        onNeedNotifyPermission()
                         BackupJobService.startBackup(context, selected.toList())
                     }
                 }
@@ -176,6 +187,7 @@ private fun BackupRoot() {
                 progress = progress,
                 onRestore = { archive, packages ->
                     if (!progress.running) {
+                        onNeedNotifyPermission()
                         BackupJobService.startRestore(context, archive.path, packages)
                     }
                 },
@@ -186,6 +198,10 @@ private fun BackupRoot() {
                     }
                 },
                 onRefresh = { refresh() }
+            )
+            BackupTab.LOG -> LogScreen(
+                modifier = contentModifier,
+                entries = logs
             )
             BackupTab.SETTINGS -> SettingsScreen(
                 modifier = contentModifier,

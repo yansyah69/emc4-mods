@@ -9,18 +9,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import id.yans.emc4backup.data.BackupArchive
 import id.yans.emc4backup.data.JobProgress
+import id.yans.emc4backup.ui.components.AppIcon
 import id.yans.emc4backup.ui.components.JobBanner
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -46,6 +50,10 @@ fun ArchiveScreen(
     val scrollBehavior = MiuixScrollBehavior()
     var pendingRestore by remember { mutableStateOf<BackupArchive?>(null) }
     var pendingDelete by remember { mutableStateOf<BackupArchive?>(null) }
+    val restoreSummary = pendingRestore?.let {
+        "Data ${it.appCount} aplikasi akan dikembalikan. Aplikasi dihentikan dulu agar sesi login dan database tetap utuh."
+    } ?: "Data aplikasi akan dikembalikan dari arsip ini."
+    val deleteSummary = pendingDelete?.id ?: "Arsip ini akan dihapus."
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -104,6 +112,29 @@ fun ArchiveScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         style = MiuixTheme.textStyles.body2
                     )
+                    if (archive.apps.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(archive.apps, key = { it.packageName }) { app ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AppIcon(
+                                        packageName = app.packageName,
+                                        labelHint = app.label.ifBlank { app.packageName },
+                                        size = 36.dp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = archive.apps.joinToString(", ") {
+                                it.label.ifBlank { it.packageName }
+                            },
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.body2,
+                            maxLines = 2
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -125,9 +156,7 @@ fun ArchiveScreen(
 
     OverlayDialog(
         title = "Pulihkan cadangan?",
-        summary = pendingRestore?.let {
-            "Data ${it.appCount} aplikasi akan dikembalikan. Aplikasi dihentikan dulu agar sesi login dan database tetap utuh."
-        },
+        summary = restoreSummary,
         show = pendingRestore != null,
         onDismissRequest = { pendingRestore = null }
     ) {
@@ -137,6 +166,7 @@ fun ArchiveScreen(
                 onClick = { pendingRestore = null },
                 modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(4.dp))
             TextButton(
                 text = "Restore",
                 onClick = {
@@ -154,7 +184,7 @@ fun ArchiveScreen(
 
     OverlayDialog(
         title = "Hapus arsip?",
-        summary = pendingDelete?.id,
+        summary = deleteSummary,
         show = pendingDelete != null,
         onDismissRequest = { pendingDelete = null }
     ) {

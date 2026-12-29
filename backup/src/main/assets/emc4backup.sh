@@ -14,7 +14,7 @@
 
 set -eu
 
-ENGINE_VERSION="1.0.0"
+ENGINE_VERSION="1.0.1"
 SELF_PKG="id.yans.emc4backup"
 FS_ROOT="${EMC4_FS_ROOT:-}"
 
