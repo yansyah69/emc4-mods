@@ -1,0 +1,14 @@
+# Emc-4 Mods v2.0.0-phaseA — Rootless Inside-ROM init service
+on post-fs-data
+    mkdir /data/system/emc4_mods 0777 system system
+    restorecon_recursive /data/system/emc4_mods
+
+on property:sys.boot_completed=1
+    start emc4modsd
+
+service emc4modsd /system_ext/xbin/emc4modsd
+    class late_start
+    user root
+    group root system
+    seclabel u:r:emc4modsd:s0
+    disabled
