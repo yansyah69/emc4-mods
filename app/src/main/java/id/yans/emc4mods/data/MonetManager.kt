@@ -18,14 +18,14 @@ data class MonetStyleOption(
 object MonetManager {
 
     val colorOptions = listOf(
-        MonetColorOption("auto", "Auto", null, 0xFF6B7280),
+        MonetColorOption("auto", "Auto", null, 0xFF64748B),
+        MonetColorOption("cyan", "Cyan", "06B6D4", 0xFF06B6D4),
+        MonetColorOption("amber", "Amber", "F59E0B", 0xFFF59E0B),
+        MonetColorOption("teal", "Teal", "14B8A6", 0xFF14B8A6),
         MonetColorOption("blue", "Blue", "3B82F6", 0xFF3B82F6),
-        MonetColorOption("sakura", "Sakura", "F472B6", 0xFFF472B6),
-        MonetColorOption("emerald", "Emerald", "10B981", 0xFF10B981),
         MonetColorOption("purple", "Purple", "A855F7", 0xFFA855F7),
-        MonetColorOption("orange", "Orange", "F97316", 0xFFF97316),
         MonetColorOption("crimson", "Crimson", "EF4444", 0xFFEF4444),
-        MonetColorOption("cyan", "Cyan", "06B6D4", 0xFF06B6D4)
+        MonetColorOption("sakura", "Sakura", "F472B6", 0xFFF472B6)
     )
 
     val styleOptions = listOf(
@@ -40,20 +40,9 @@ object MonetManager {
         val colorOpt = colorOptions.firstOrNull { it.id == colorId } ?: colorOptions.first()
         val styleOpt = styleOptions.firstOrNull { it.id == styleId } ?: styleOptions.first()
 
-        val existing = RootShell.exec(
-            "settings get secure theme_customization_overlay_packages 2>/dev/null"
-        ).stdout.trim()
-
-        val json = try {
-            if (existing.startsWith("{")) JSONObject(existing) else JSONObject()
-        } catch (_: Exception) {
-            JSONObject()
-        }
-
+        val json = JSONObject()
         if (colorOpt.hex == null) {
             json.put("android.theme.customization.color_source", "home_wallpaper")
-            json.remove("android.theme.customization.system_palette")
-            json.remove("android.theme.customization.accent_color")
         } else {
             json.put("android.theme.customization.color_source", "preset")
             json.put("android.theme.customization.system_palette", colorOpt.hex)
@@ -62,10 +51,14 @@ object MonetManager {
         json.put("android.theme.customization.theme_style", styleOpt.androidStyle)
         json.put("_applied_timestamp", System.currentTimeMillis())
 
-        val payload = json.toString().replace("'", "'\\''")
-        val res = RootShell.exec(
-            "settings put secure theme_customization_overlay_packages '$payload'"
-        )
-        return res.isSuccess
+        val payload = json.toString()
+        // Enqueue via 100% rootless daemon IPC bridge first
+        if (EmcBridge.enqueueCommand("MONET:$payload")) {
+            return true
+        }
+        val escaped = payload.replace("'", "'\\''")
+        return RootShell.exec(
+            "settings put secure theme_customization_overlay_packages '$escaped'"
+        ).isSuccess
     }
 }
