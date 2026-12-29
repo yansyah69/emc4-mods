@@ -1,0 +1,312 @@
+#!/system/bin/sh
+# shellcheck shell=sh
+# Emc-4 Mods native sysfs control daemon for POCO F7 (onyx / SM8735)
+
+DATA_DIR="/data/adb/emc4_mods"
+CONFIG_FILE="$DATA_DIR/config.json"
+PID_FILE="$DATA_DIR/daemon.pid"
+
+BATT_DIR="/sys/class/power_supply/battery"
+QCOM_BATT_DIR="/sys/class/qcom-battery"
+XM_CHG_DIR="/sys/class/xm_power/charger"
+THERMAL_DIR="/sys/class/thermal/thermal_message"
+
+# State tracking to avoid redundant sysfs writes
+LAST_THERMAL=""
+LAST_UNLOCK_120=""
+LAST_DIMMING=""
+LAST_CHG_APPLIED=""
+BYPASS_ACTIVE="0"
+ORIG_MAX_BRIGHTNESS=""
+ORIG_CCC_MAX=""
+
+mkdir -p "$DATA_DIR"
+printf '%s\n' "$$" > "$PID_FILE"
+
+log_msg() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'boot')" "$1"
+}
+
+write_node() {
+  NODE_PATH="$1"
+  NODE_VAL="$2"
+  if [ -w "$NODE_PATH" ]; then
+    printf '%s' "$NODE_VAL" > "$NODE_PATH" 2>/dev/null || true
+  fi
+}
+
+read_node() {
+  NODE_PATH="$1"
+  if [ -r "$NODE_PATH" ]; then
+    tr -d '\r\n' < "$NODE_PATH" 2>/dev/null
+  fi
+}
+
+# Capture safe stock defaults at daemon startup
+ORIG_MAX_BRIGHTNESS="$(read_node "$THERMAL_DIR/thermal_max_brightness")"
+ORIG_CCC_MAX="$(read_node "$BATT_DIR/constant_charge_current_max")"
+
+restore_normal_charging() {
+  # Fail-open: always restore all known Xiaomi/Qualcomm charging gates
+  write_node "$XM_CHG_DIR/input_suspend" "0"
+  write_node "$XM_CHG_DIR/charging_enabled" "1"
+  write_node "$XM_CHG_DIR/night_charging" "0"
+  write_node "$QCOM_BATT_DIR/input_suspend" "0"
+  write_node "$BATT_DIR/input_suspend" "0"
+  write_node "$BATT_DIR/charging_enabled" "1"
+  write_node "$BATT_DIR/charge_control_limit" "0"
+  if [ -n "$ORIG_CCC_MAX" ]; then
+    write_node "$BATT_DIR/constant_charge_current" "$ORIG_CCC_MAX"
+  fi
+  BYPASS_ACTIVE="0"
+}
+
+enable_bypass_charging() {
+  if [ -w "$XM_CHG_DIR/input_suspend" ]; then
+    write_node "$XM_CHG_DIR/input_suspend" "1"
+  elif [ -w "$XM_CHG_DIR/charging_enabled" ]; then
+    write_node "$XM_CHG_DIR/charging_enabled" "0"
+  elif [ -w "$XM_CHG_DIR/night_charging" ]; then
+    write_node "$XM_CHG_DIR/night_charging" "1"
+  elif [ -w "$QCOM_BATT_DIR/input_suspend" ]; then
+    write_node "$QCOM_BATT_DIR/input_suspend" "1"
+  elif [ -w "$BATT_DIR/input_suspend" ]; then
+    write_node "$BATT_DIR/input_suspend" "1"
+  elif [ -w "$BATT_DIR/charging_enabled" ]; then
+    write_node "$BATT_DIR/charging_enabled" "0"
+  else
+    # Safe fallback using battery current / thermal throttle nodes
+    write_node "$BATT_DIR/constant_charge_current" "0"
+    CHG_MAX_LIM="$(read_node "$BATT_DIR/charge_control_limit_max")"
+    if [ -n "$CHG_MAX_LIM" ]; then
+      write_node "$BATT_DIR/charge_control_limit" "$CHG_MAX_LIM"
+    fi
+  fi
+  BYPASS_ACTIVE="1"
+}
+
+cleanup() {
+  log_msg "emc4modsd stopping — restoring normal charging (fail-open)"
+  restore_normal_charging
+  rm -f "$PID_FILE"
+  exit 0
+}
+
+trap cleanup INT TERM EXIT
+
+json_bool() {
+  KEY="$1"
+  DEF="$2"
+  VAL="$(grep -m1 "\"$KEY\"" "$CONFIG_FILE" 2>/dev/null | sed 's/.*:[[:space:]]*//;s/[",[:space:]]//g')"
+  case "$VAL" in
+    true|false) printf '%s' "$VAL" ;;
+    *) printf '%s' "$DEF" ;;
+  esac
+}
+
+json_str() {
+  KEY="$1"
+  DEF="$2"
+  VAL="$(grep -m1 "\"$KEY\"" "$CONFIG_FILE" 2>/dev/null | sed 's/.*:[[:space:]]*"//;s/".*//')"
+  if [ -n "$VAL" ]; then
+    printf '%s' "$VAL"
+  else
+    printf '%s' "$DEF"
+  fi
+}
+
+json_int() {
+  KEY="$1"
+  DEF="$2"
+  VAL="$(grep -m1 "\"$KEY\"" "$CONFIG_FILE" 2>/dev/null | sed 's/[^0-9]//g')"
+  if [ -n "$VAL" ]; then
+    printf '%s' "$VAL"
+  else
+    printf '%s' "$DEF"
+  fi
+}
+
+is_charger_online() {
+  USB_ON="$(read_node /sys/class/power_supply/usb/online)"
+  AC_ON="$(read_node /sys/class/power_supply/ac/online)"
+  BATT_STAT="$(read_node "$BATT_DIR/status")"
+  if [ "$USB_ON" = "1" ] || [ "$AC_ON" = "1" ]; then
+    return 0
+  fi
+  case "$BATT_STAT" in
+    Charging|Full) return 0 ;;
+  esac
+  return 1
+}
+
+is_screen_awake() {
+  WAKE="$(dumpsys power 2>/dev/null | grep -m1 'mWakefulness=' | sed 's/.*mWakefulness=//;s/[[:space:]].*//')"
+  [ "$WAKE" = "Awake" ]
+}
+
+get_foreground_pkg() {
+  LINE="$(dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity=|mResumedActivity:')"
+  if [ -z "$LINE" ]; then
+    LINE="$(dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus=')"
+  fi
+  printf '%s\n' "$LINE" | sed -n 's/.*[[:space:]]\([a-zA-Z0-9_.]*\)\/[^[:space:]]*.*/\1/p' | head -n1
+}
+
+pkg_in_bypass_targets() {
+  TARGET_PKG="$1"
+  [ -z "$TARGET_PKG" ] && return 1
+  awk '
+    /"bypass_target_games"/ { inside=1 }
+    inside { print }
+    inside && /\]/ { exit }
+  ' "$CONFIG_FILE" 2>/dev/null | grep -Fq "\"$TARGET_PKG\""
+}
+
+apply_thermal_profile() {
+  PROF="$1"
+  [ "$PROF" = "$LAST_THERMAL" ] && return
+  case "$PROF" in
+    balanced)
+      write_node "$THERMAL_DIR/sconfig" "11"
+      write_node "$THERMAL_DIR/balance_mode" "1"
+      ;;
+    gaming)
+      write_node "$THERMAL_DIR/sconfig" "10"
+      write_node "$THERMAL_DIR/balance_mode" "0"
+      ;;
+    extreme)
+      write_node "$THERMAL_DIR/sconfig" "20"
+      write_node "$THERMAL_DIR/balance_mode" "0"
+      ;;
+    *)
+      write_node "$THERMAL_DIR/sconfig" "0"
+      write_node "$THERMAL_DIR/balance_mode" "0"
+      ;;
+  esac
+  LAST_THERMAL="$PROF"
+  log_msg "Thermal profile applied: $PROF"
+}
+
+apply_thermal_dimming() {
+  DIM_OFF="$1"
+  if [ "$DIM_OFF" = "true" ]; then
+    if [ -n "$ORIG_MAX_BRIGHTNESS" ] && [ "$ORIG_MAX_BRIGHTNESS" -gt 0 ] 2>/dev/null; then
+      write_node "$THERMAL_DIR/thermal_max_brightness" "$ORIG_MAX_BRIGHTNESS"
+    else
+      write_node "$THERMAL_DIR/thermal_max_brightness" "0"
+    fi
+  fi
+  if [ "$DIM_OFF" != "$LAST_DIMMING" ]; then
+    LAST_DIMMING="$DIM_OFF"
+    log_msg "Disable thermal dimming: $DIM_OFF"
+  fi
+}
+
+apply_unlock_120fps() {
+  UNLOCK="$1"
+  [ "$UNLOCK" = "$LAST_UNLOCK_120" ] && return
+  if [ "$UNLOCK" = "true" ]; then
+    settings put system user_refresh_rate 120 >/dev/null 2>&1 || true
+    settings put system min_refresh_rate 120.0 >/dev/null 2>&1 || true
+    settings put system peak_refresh_rate 120.0 >/dev/null 2>&1 || true
+    settings put secure miui_refresh_rate 120 >/dev/null 2>&1 || true
+  else
+    settings delete system min_refresh_rate >/dev/null 2>&1 || true
+    settings delete system peak_refresh_rate >/dev/null 2>&1 || true
+  fi
+  LAST_UNLOCK_120="$UNLOCK"
+  log_msg "Unlock 120 FPS: $UNLOCK"
+}
+
+apply_charging_limit() {
+  CHG_EN="$1"
+  WATTS="$2"
+
+  # Do not override active bypass charging
+  [ "$BYPASS_ACTIVE" = "1" ] && return
+
+  if [ "$CHG_EN" != "true" ] || [ "$WATTS" -ge 90 ]; then
+    if [ "$LAST_CHG_APPLIED" != "stock" ]; then
+      write_node "$BATT_DIR/charge_control_limit" "0"
+      if [ -n "$ORIG_CCC_MAX" ]; then
+        write_node "$BATT_DIR/constant_charge_current" "$ORIG_CCC_MAX"
+      fi
+      LAST_CHG_APPLIED="stock"
+      log_msg "Charging Control restored to stock (90W max)"
+    fi
+    return
+  fi
+
+  [ "$WATTS" -lt 10 ] && WATTS=10
+
+  VOLT_UV="$(read_node "$BATT_DIR/voltage_now")"
+  if [ -n "$VOLT_UV" ] && [ "$VOLT_UV" -gt 1000000 ] 2>/dev/null; then
+    VOLT_MV=$((VOLT_UV / 1000))
+  elif [ -n "$VOLT_UV" ] && [ "$VOLT_UV" -gt 2500 ] 2>/dev/null; then
+    VOLT_MV="$VOLT_UV"
+  else
+    VOLT_MV=4200
+  fi
+
+  # target_uA = (watts * 1000000000) / volt_mV
+  TARGET_UA=$(( (WATTS * 1000000000) / VOLT_MV ))
+  [ "$TARGET_UA" -lt 500000 ] && TARGET_UA=500000
+  if [ -n "$ORIG_CCC_MAX" ] && [ "$ORIG_CCC_MAX" -gt 0 ] 2>/dev/null; then
+    [ "$TARGET_UA" -gt "$ORIG_CCC_MAX" ] && TARGET_UA="$ORIG_CCC_MAX"
+  fi
+
+  write_node "$BATT_DIR/constant_charge_current" "$TARGET_UA"
+
+  # Also hint input_current_limit proportionally for 9V/11V PD/HyperCharge adapters
+  INPUT_UA=$(( (WATTS * 1000000) / 9 ))
+  [ "$INPUT_UA" -lt 500000 ] && INPUT_UA=500000
+  write_node "$BATT_DIR/input_current_limit" "$INPUT_UA"
+
+  if [ "$LAST_CHG_APPLIED" != "$WATTS" ]; then
+    LAST_CHG_APPLIED="$WATTS"
+    log_msg "Charging Control limit applied: ${WATTS}W (target=${TARGET_UA}uA @ ${VOLT_MV}mV)"
+  fi
+}
+
+log_msg "emc4modsd started (PID $$)"
+
+while true; do
+  if [ -f "$CONFIG_FILE" ]; then
+    THERMAL_PROF="$(json_str thermal_profile stock)"
+    UNLOCK_120="$(json_bool unlock_120fps false)"
+    DIM_OFF="$(json_bool disable_thermal_dimming false)"
+    CHG_EN="$(json_bool charging_control_enabled false)"
+    CHG_WATTS="$(json_int charging_watt_limit 90)"
+    BYPASS_EN="$(json_bool bypass_charging_enabled false)"
+
+    apply_thermal_profile "$THERMAL_PROF"
+    apply_unlock_120fps "$UNLOCK_120"
+    apply_thermal_dimming "$DIM_OFF"
+
+    if [ "$BYPASS_EN" = "true" ] && is_charger_online && is_screen_awake; then
+      FG_PKG="$(get_foreground_pkg)"
+      if pkg_in_bypass_targets "$FG_PKG"; then
+        if [ "$BYPASS_ACTIVE" != "1" ]; then
+          enable_bypass_charging
+          log_msg "Bypass Charging ON for target game: $FG_PKG"
+        fi
+      else
+        if [ "$BYPASS_ACTIVE" = "1" ]; then
+          restore_normal_charging
+          LAST_CHG_APPLIED=""
+          log_msg "Bypass Charging OFF (left target game)"
+        fi
+      fi
+    else
+      if [ "$BYPASS_ACTIVE" = "1" ]; then
+        restore_normal_charging
+        LAST_CHG_APPLIED=""
+        log_msg "Bypass Charging OFF (toggle off / unplugged / screen off)"
+      fi
+    fi
+
+    apply_charging_limit "$CHG_EN" "$CHG_WATTS"
+  fi
+
+  sleep 3
+done
