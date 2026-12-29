@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Emc4Mods"
 include(":app")
+include(":backup")
