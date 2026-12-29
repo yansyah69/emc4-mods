@@ -8,9 +8,11 @@ local.properties
 *.keystore
 *.jks
 *.apk
+!releases/*.apk
 *.aab
 *.zip
 *.sha256
+!releases/*.sha256
 
 # IDE
 .idea/
