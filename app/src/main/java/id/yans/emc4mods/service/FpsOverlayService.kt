@@ -23,7 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import id.yans.emc4mods.MainActivity
 import id.yans.emc4mods.R
-import id.yans.emc4mods.data.RootShell
+import id.yans.emc4mods.data.EmcBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -149,19 +149,19 @@ class FpsOverlayService : Service() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(20f).toFloat()
-                setColor(Color.parseColor("#E60B0D12"))
-                setStroke(dp(1f), Color.parseColor("#10B981"))
+                cornerRadius = dp(10f).toFloat()
+                setColor(Color.parseColor("#E80C1017"))
+                setStroke(dp(1f), Color.parseColor("#06B6D4"))
             }
         }
 
         val tv = TextView(this).apply {
             text = "FPS --"
-            setTextColor(Color.parseColor("#10B981"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.parseColor("#06B6D4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.MONOSPACE
         }
         container.addView(tv)
@@ -175,8 +175,8 @@ class FpsOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16f)
-            y = dp(48f)
+            x = dp(14f)
+            y = dp(44f)
         }
 
         var startX = 0
@@ -228,7 +228,7 @@ class FpsOverlayService : Service() {
                 val displayText = if (mode == MODE_DETAILED) {
                     String.format(
                         Locale.US,
-                        "%d FPS  |  %.1f°C  |  %+d mA",
+                        "%d FPS · %.1f°C · %+d mA",
                         fps,
                         tempC,
                         currentMa
@@ -243,49 +243,35 @@ class FpsOverlayService : Service() {
     }
 
     private suspend fun readLiveStats(): Triple<Int, Double, Int> {
-        val drmFps = readDrmFps()
-        val fps = drmFps ?: choreographerFps
+        val status = EmcBridge.readStatus()
+        val fps = if (status.alive && status.drmFps in 1..240) {
+            status.drmFps
+        } else {
+            choreographerFps
+        }
 
         if (mode != MODE_DETAILED) {
             return Triple(fps, 0.0, 0)
         }
 
-        val tempRaw = readSysNode("/sys/class/thermal/thermal_message/board_sensor_temp")
-            ?.toDoubleOrNull()
-        val battTempRaw = readSysNode("/sys/class/power_supply/battery/temp")
-            ?.toDoubleOrNull()
-        val tempC = when {
-            tempRaw != null && tempRaw > 1000.0 -> tempRaw / 1000.0
-            tempRaw != null && tempRaw > 0.0 -> tempRaw
-            battTempRaw != null && battTempRaw > 0.0 -> battTempRaw / 10.0
-            else -> 0.0
+        if (status.alive) {
+            val tempC = if (status.boardTempC > 0.0) status.boardTempC else status.battTempC
+            return Triple(fps, tempC, status.battCurrentMa)
         }
 
-        val currRaw = readSysNode("/sys/class/power_supply/battery/current_now")
-            ?.toLongOrNull() ?: 0L
+        val battTemp = readSysDirect("/sys/class/power_supply/battery/temp")?.toDoubleOrNull() ?: 0.0
+        val tempC = if (battTemp > 100.0) battTemp / 10.0 else battTemp
+        val currRaw = readSysDirect("/sys/class/power_supply/battery/current_now")?.toLongOrNull() ?: 0L
         val currentMa = if (abs(currRaw) > 30_000L) (currRaw / 1000L).toInt() else currRaw.toInt()
-
         return Triple(fps, tempC, currentMa)
     }
 
-    private suspend fun readDrmFps(): Int? {
-        val raw = readSysNode("/sys/class/drm/sde-crtc-0/measured_fps") ?: return null
-        val match = Regex("fps:\\s*([0-9]+(?:\\.[0-9]+)?)").find(raw)
-        val parsed = match?.groupValues?.getOrNull(1)?.toDoubleOrNull()
-            ?: raw.trim().toDoubleOrNull()
-        return parsed?.roundToInt()?.takeIf { it in 1..240 }
-    }
-
-    private suspend fun readSysNode(path: String): String? {
+    private fun readSysDirect(path: String): String? {
         return try {
             val f = File(path)
-            if (f.exists() && f.canRead()) {
-                f.readText().trim()
-            } else {
-                RootShell.readText(path)
-            }
+            if (f.exists() && f.canRead()) f.readText().trim() else null
         } catch (_: Exception) {
-            RootShell.readText(path)
+            null
         }
     }
 
