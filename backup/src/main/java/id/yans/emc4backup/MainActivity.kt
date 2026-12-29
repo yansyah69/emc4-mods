@@ -42,9 +42,12 @@ import id.yans.emc4backup.ui.screens.HomeScreen
 import id.yans.emc4backup.ui.screens.LogScreen
 import id.yans.emc4backup.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Badge
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -135,9 +138,12 @@ private fun BackupRoot(onNeedNotifyPermission: () -> Unit) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            NavigationBar {
+            FloatingNavigationBar(
+                horizontalOutSidePadding = 16.dp,
+                cornerRadius = 28.dp
+            ) {
                 tabs.forEachIndexed { index, item ->
-                    NavigationBarItem(
+                    FloatingNavigationBarItem(
                         selected = tab == index,
                         onClick = { tab = index },
                         icon = when (item) {
@@ -147,7 +153,24 @@ private fun BackupRoot(onNeedNotifyPermission: () -> Unit) {
                             BackupTab.LOG -> BackupIcons.Log
                             BackupTab.SETTINGS -> BackupIcons.Settings
                         },
-                        label = item.label
+                        label = item.label,
+                        badge = when {
+                            item == BackupTab.APPS && selected.isNotEmpty() -> {
+                                {
+                                    Badge {
+                                        Text(if (selected.size > 99) "99+" else selected.size.toString())
+                                    }
+                                }
+                            }
+                            item == BackupTab.ARCHIVE && archives.isNotEmpty() -> {
+                                {
+                                    Badge {
+                                        Text(if (archives.size > 99) "99+" else archives.size.toString())
+                                    }
+                                }
+                            }
+                            else -> null
+                        }
                     )
                 }
             }

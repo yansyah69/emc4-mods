@@ -69,7 +69,7 @@ fun ArchiveScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(bottom = 28.dp)
         ) {
             item { JobBanner(progress = progress, onDismiss = {}) }
             if (archives.isEmpty()) {
@@ -78,9 +78,9 @@ fun ArchiveScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        insideMargin = PaddingValues(16.dp)
+                        insideMargin = PaddingValues(18.dp)
                     ) {
-                        Text("Belum ada arsip.", style = MiuixTheme.textStyles.body1)
+                        Text("Belum ada arsip", style = MiuixTheme.textStyles.title3)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Hasil backup disimpan di /data/media/0/EMC4Backup.",
@@ -94,38 +94,45 @@ fun ArchiveScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     insideMargin = PaddingValues(16.dp),
                     pressFeedbackType = PressFeedbackType.Sink,
                     showIndication = true,
                     onClick = { if (!jobRunning) pendingRestore = archive }
                 ) {
-                    Text(archive.id, style = MiuixTheme.textStyles.title3)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${archive.appCount} aplikasi · ${formatBytes(archive.bytes)}",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.body2
-                    )
-                    Text(
-                        text = formatTime(archive.createdAt),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.body2
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(formatTime(archive.createdAt), style = MiuixTheme.textStyles.title3)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = archive.id,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MiuixTheme.textStyles.body2,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = formatBytes(archive.bytes),
+                            color = MiuixTheme.colorScheme.primary,
+                            style = MiuixTheme.textStyles.body1
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                     if (archive.apps.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(archive.apps, key = { it.packageName }) { app ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AppIcon(
-                                        packageName = app.packageName,
-                                        labelHint = app.label.ifBlank { app.packageName },
-                                        size = 36.dp
-                                    )
-                                }
+                                AppIcon(
+                                    packageName = app.packageName,
+                                    labelHint = app.label.ifBlank { app.packageName },
+                                    size = 40.dp
+                                )
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = archive.apps.joinToString(", ") {
                                 it.label.ifBlank { it.packageName }
@@ -134,8 +141,14 @@ fun ArchiveScreen(
                             style = MiuixTheme.textStyles.body2,
                             maxLines = 2
                         )
+                    } else {
+                        Text(
+                            text = "${archive.appCount} aplikasi",
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.body2
+                        )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { pendingRestore = archive },

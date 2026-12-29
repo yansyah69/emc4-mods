@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.yans.emc4backup.data.JobProgress
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -29,7 +30,16 @@ fun JobBanner(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        insideMargin = PaddingValues(16.dp)
+        insideMargin = PaddingValues(16.dp),
+        colors = CardDefaults.defaultColors(
+            color = if (progress.running) {
+                MiuixTheme.colorScheme.primaryContainer
+            } else if (progress.failCount > 0) {
+                MiuixTheme.colorScheme.errorContainer
+            } else {
+                MiuixTheme.colorScheme.surfaceContainer
+            }
+        )
     ) {
         Text(
             text = progress.title.ifBlank { if (progress.running) "Sedang berjalan" else "Selesai" },
