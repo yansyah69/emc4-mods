@@ -1,12 +1,18 @@
-Settings.apk — homepage HyperOS 4
----------------------------------
-Homepage memakai MiuiSettings -> SettingsFragment -> res/xml/settings_headers.xml
-BUKAN top_level_settings / IA_SETTINGS.
+Settings.apk — UI Emc-4 Mods tertanam
+--------------------------------------
+Tidak ada aplikasi terpisah. Tidak ada ikon launcher. Tidak ada priv-app
+id.yans.emc4mods.
 
-Patch:
-- Tambah id emc4_mods_entry (header tanpa android:id atau id=-1 dibuang)
-- Header title "Emc-4 Mods"
-- Intent eksplisit id.yans.emc4mods / id.yans.emc4mods.MainActivity
-- GROUP5 di HeaderUtils bersifat opsional; groupId 0 tetap tampil
+Homepage HyperOS:
+  MiuiSettings → SettingsFragment → res/xml/settings_headers.xml
 
-resources.arsc Settings harus tetap uncompressed + 4-byte aligned saat repack.
+Header:
+  android:id="@id/emc4_mods_entry"   (bukan -1)
+  android:title="Emc-4 Mods"
+  android:fragment="com.android.settings.emc4.Emc4ModsDashboardFragment"
+
+Fragment menulis /data/system/emc4_mods/config.json.
+Settings memakai sharedUserId android.uid.system (domain system_app).
+
+Patch: python3 patches/Settings/apply_settings.py <decoded-Settings>
+Atau: bash patches/apply_dna_patches.sh <dna_unpack>

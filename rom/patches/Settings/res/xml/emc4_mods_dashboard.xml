@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="Emc-4 Mods">
+
+    <Preference
+        android:key="emc4_status"
+        android:summary="Ketuk untuk menyegarkan status daemon"
+        android:title="Status Rootless" />
+
+    <Preference
+        android:fragment="com.android.settings.emc4.Emc4ChargeFragment"
+        android:summary="90W, bypass, thermal, 120 FPS"
+        android:title="HyperCharge &amp; Thermal" />
+
+    <Preference
+        android:fragment="com.android.settings.emc4.Emc4IntegrityFragment"
+        android:summary="Keybox slot, spoof perangkat. Strong butuh keybox valid."
+        android:title="Integrity &amp; Spoof" />
+
+    <Preference
+        android:fragment="com.android.settings.emc4.Emc4HmaFragment"
+        android:summary="Sembunyikan paket dan path untuk app target"
+        android:title="HMA &amp; FuseHide" />
+
+    <Preference
+        android:fragment="com.android.settings.emc4.Emc4SystemFragment"
+        android:summary="CorePatch, Flag Secure, Privacy Dot, HyperIsland"
+        android:title="Sistem &amp; SystemUI" />
+</PreferenceScreen>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="Sistem &amp; SystemUI">
+
+    <SwitchPreference
+        android:defaultValue="true"
+        android:key="corepatch_enabled"
+        android:summary="Wajib agar Settings/SystemUI yang di-patch tetap terpasang"
+        android:title="CorePatch" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="disable_flag_secure"
+        android:summary="Izinkan screenshot. Daftar app kosong = semua aplikasi."
+        android:title="Disable Flag Secure" />
+
+    <EditTextPreference
+        android:key="disable_flag_secure_apps"
+        android:summary="Opsional, pisahkan dengan koma"
+        android:title="App target Flag Secure" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="hide_privacy_dot"
+        android:title="Sembunyikan Privacy Dot" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="hyperisland_glow"
+        android:title="HyperIsland glow" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="hyperisland_media"
+        android:title="Media Island" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="hyperisland_charging"
+        android:title="Charging Island" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="media_progress_style"
+        android:title="Media progress style" />
+
+    <ListPreference
+        android:defaultValue="auto"
+        android:entries="@array/emc4_monet_color_entries"
+        android:entryValues="@array/emc4_monet_color_values"
+        android:key="monet_color"
+        android:title="Monet color" />
+
+    <ListPreference
+        android:defaultValue="tonal"
+        android:entries="@array/emc4_monet_style_entries"
+        android:entryValues="@array/emc4_monet_style_values"
+        android:key="monet_style"
+        android:title="Monet style" />
+
+    <Preference
+        android:key="emc4_apply_monet"
+        android:summary="Kirim perintah ke cmd.queue daemon"
+        android:title="Terapkan Monet" />
+</PreferenceScreen>

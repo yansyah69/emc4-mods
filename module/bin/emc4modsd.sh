@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # shellcheck shell=sh
-# Emc-4 Mods v2.1.0-phaseBC control script for POCO F7 (onyx / SM8735)
+# Emc-4 Mods v2.2.0-settings control script for POCO F7 (onyx / SM8735)
 # Inside-ROM: launched by native ELF /system_ext/bin/emc4modsd (SELinux domain emc4modsd)
 # KSU fallback: /data/adb/emc4_mods
 
@@ -569,7 +569,7 @@ EOF
   setprop persist.sys.emc4.island_charging "$ISLAND_CHG" >/dev/null 2>&1 || true
 }
 
-log_msg "emc4modsd v2.1.0-phaseBC started (PID $$, dir=$DATA_DIR)"
+log_msg "emc4modsd v2.2.0-settings started (PID $$, dir=$DATA_DIR)"
 
 while true; do
   process_cmd_queue

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="HyperCharge &amp; Thermal">
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="charging_control_enabled"
+        android:summary="Batasi daya pengisian 10W–90W lewat emc4modsd"
+        android:title="Batas daya pengisian" />
+
+    <EditTextPreference
+        android:defaultValue="90"
+        android:key="charging_watt_limit"
+        android:summary="Angka 10 sampai 90"
+        android:title="Batas watt" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="bypass_charging_enabled"
+        android:summary="Lewati pengisian saat game target di foreground"
+        android:title="Bypass charging" />
+
+    <EditTextPreference
+        android:key="bypass_target_games"
+        android:summary="Daftar package, pisahkan dengan koma"
+        android:title="Game target bypass" />
+
+    <ListPreference
+        android:defaultValue="stock"
+        android:entries="@array/emc4_thermal_entries"
+        android:entryValues="@array/emc4_thermal_values"
+        android:key="thermal_profile"
+        android:title="Profil thermal global" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="unlock_120fps"
+        android:title="Unlock 120 FPS" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="disable_thermal_dimming"
+        android:title="Matikan thermal dimming" />
+</PreferenceScreen>

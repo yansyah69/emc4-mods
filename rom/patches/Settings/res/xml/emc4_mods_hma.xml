@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="HMA &amp; FuseHide">
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="hma_enabled"
+        android:summary="Sembunyikan Magisk/KSU/LSPosed dari app target"
+        android:title="Aktifkan HMA" />
+
+    <EditTextPreference
+        android:key="hma_target_apps"
+        android:summary="Package banking / e-wallet, pisahkan dengan koma"
+        android:title="App target HMA" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="fuse_hide_enabled"
+        android:summary="Best-effort di proses aplikasi. MediaProvider belum di-patch."
+        android:title="Aktifkan FuseHide" />
+
+    <EditTextPreference
+        android:key="hidden_storage_paths"
+        android:summary="Contoh: /sdcard/TWRP,/sdcard/Magisk"
+        android:title="Path yang disembunyikan" />
+
+    <EditTextPreference
+        android:key="hidden_storage_target_apps"
+        android:summary="Package target FuseHide, pisahkan dengan koma"
+        android:title="App target FuseHide" />
+</PreferenceScreen>

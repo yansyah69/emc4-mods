@@ -4,7 +4,7 @@ Emc-4 Mods Phase B/C — DNA patch kit
 Urutan wajib / Required order:
 1. Patch framework.jar  (bootstrap Lemc4/Emc4Bootstrap + CorePatch verifier)
 2. Patch services.jar   (CorePatch compareSignatures/verifySignatures, FLAG_SECURE, SystemServer)
-3. Patch Settings.apk   (settings_headers.xml, id emc4_mods_entry)
+3. Patch Settings.apk   (header Emc-4 Mods + fragment UI tertanam, tanpa APK terpisah)
 4. Patch MiuiSystemUI.apk (Privacy Dot + HyperIsland)
 5. Jalankan cleanup_odex.sh
 

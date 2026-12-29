@@ -12,10 +12,11 @@ print_line() {
 }
 
 print_line "========================================"
-print_line "       Emc-4 Mods v2.1.0-phaseBC        "
+print_line "       Emc-4 Mods v2.2.0-settings       "
 print_line "   POCO F7 (onyx) · HyperOS 4 Native    "
 print_line "========================================"
-print_line "- Memasang Emc4Mods.apk (system_ext/priv-app)"
+print_line "- Tidak memasang aplikasi terpisah"
+print_line "- UI ada di Settings.apk setelah patch DNA"
 print_line "- Menyiapkan daemon emc4modsd + libemc4native.so"
 
 mkdir -p /data/adb/emc4_mods
@@ -28,8 +29,6 @@ if command -v set_perm_recursive >/dev/null 2>&1; then
   set_perm "$MODPATH/service.sh" 0 0 0755
 else
   chmod 0755 "$MODPATH/bin/emc4modsd" "$MODPATH/bin/emc4modsd.sh" "$MODPATH/bin/emc4modsd.bin" "$MODPATH/service.sh" 2>/dev/null || true
-  chmod 0644 "$MODPATH/system/system_ext/priv-app/Emc4Mods/Emc4Mods.apk" 2>/dev/null || true
-  chmod 0644 "$MODPATH/system/system_ext/etc/permissions/privapp-permissions-emc4mods.xml" 2>/dev/null || true
 fi
 
-print_line "- Selesai! Reboot perangkat untuk mengaktifkan Emc-4 Mods Phase B/C."
+print_line "- Selesai! Reboot, lalu buka Settings → Emc-4 Mods."

@@ -49,9 +49,6 @@ EOF
   chmod 0644 "$CONFIG_FILE"
 fi
 
-appops set id.yans.emc4mods SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
-pm grant id.yans.emc4mods android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null)"
   if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then

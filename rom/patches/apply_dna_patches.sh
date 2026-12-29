@@ -78,5 +78,6 @@ else
 fi
 
 "$HERE/cleanup_odex.sh" "$UNPACK"
-echo "DNA patches complete. Re-sign is not required when CorePatch is active."
+echo "DNA patches complete. UI is inside Settings.apk — no separate Emc-4 Mods app."
+echo "Re-sign is not required when CorePatch is active."
 echo "Remove leftover *.fsv_meta next to replaced jars/apks if DNA did not do so."

@@ -1,4 +1,6 @@
-; Emc-4 Mods v2.1.0-phaseBC — SELinux CIL snippet for HyperOS 4
+; Emc-4 Mods v2.2.0-settings — SELinux CIL snippet for HyperOS 4
+; Settings.apk runs as sharedUserId android.uid.system → domain system_app.
+; That domain writes /data/system/emc4_mods/config.json. No separate priv-app.
 ; Append to system_ext/etc/selinux/system_ext_sepolicy.cil, then rebuild
 ; odm/etc/selinux/precompiled_sepolicy (policy v30). Do not leave a permissive domain.
 
@@ -90,13 +92,15 @@
 (allow emc4modsd system_prop (file (read getattr map open)))
 (allow emc4modsd default_prop (file (read getattr map open)))
 
-; App, framework, SystemUI, and hooked processes read config / hooks.prop
-(allow priv_app emc4_data_file (dir (search getattr open read write add_name remove_name)))
-(allow priv_app emc4_data_file (file (create getattr setattr open read write append unlink rename map)))
-(allow system_app emc4_data_file (dir (search getattr open read write add_name remove_name)))
+; Settings (system_app / android.uid.system) writes config.json.
+; Framework, SystemUI, and hooked processes read config / hooks.prop.
+(allow system_app emc4_data_file (dir (create search getattr open read write add_name remove_name setattr)))
 (allow system_app emc4_data_file (file (create getattr setattr open read write append unlink rename map)))
+(allow system_app system_data_file (dir (search getattr open read)))
 (allow platform_app emc4_data_file (dir (search getattr open read)))
 (allow platform_app emc4_data_file (file (getattr open read map)))
+(allow priv_app emc4_data_file (dir (search getattr open read)))
+(allow priv_app emc4_data_file (file (getattr open read map)))
 (allow system_server emc4_data_file (dir (search getattr open read)))
 (allow system_server emc4_data_file (file (getattr open read map)))
 (allow untrusted_app emc4_data_file (dir (search getattr open read)))

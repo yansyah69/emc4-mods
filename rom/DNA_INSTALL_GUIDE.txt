@@ -1,17 +1,19 @@
-Emc-4 Mods v2.1.0-phaseBC — Panduan Pasang Inside-ROM (DNA Unpack/Repack)
+Emc-4 Mods v2.2.0-settings — Panduan Pasang Inside-ROM (DNA Unpack/Repack)
 ========================================================================
 Mode: 100% Non-Root / Rootless Inside-ROM (tanpa su, KSU, Magisk, Zygisk, LSPosed, PIF)
 Target: POCO F7 (onyx / SM8735) · HyperOS 4 (Android 17)
 
-EN: Rootless Inside-ROM install for Yans. Follow every step. CorePatch is required
-because the stock Settings.apk / MiuiSystemUI.apk copies already fail apksigner v3.
+PENTING / IMPORTANT
+- Tidak ada aplikasi Emc-4 Mods terpisah. Tidak ada ikon launcher.
+- Semua toggle ada di dalam Settings.apk: buka Settings → header "Emc-4 Mods".
+- There is no separate Emc4Mods.apk and no priv-app install of id.yans.emc4mods.
 
 ------------------------------------------------------------------------
 0. YANG HARUS DISIAPKAN
 ------------------------------------------------------------------------
 - DNA / unpacker yang bisa unpack + repack system dan system_ext
 - apktool + Java (untuk patch framework/services/Settings/SystemUI)
-- ROM HyperOS 4 POCO F7 yang sudah boot normal dengan Phase A
+- ROM HyperOS 4 POCO F7
 
 JANGAN flash dulu sebelum langkah 6 (hapus ODEX/fs-verity) selesai.
 
@@ -19,25 +21,21 @@ JANGAN flash dulu sebelum langkah 6 (hapus ODEX/fs-verity) selesai.
 1. SALIN FILE KE FOLDER UNPACK ROM (system_ext/)
 ------------------------------------------------------------------------
 Salin isi folder system_ext/ dari zip ini:
-- system_ext/priv-app/Emc4Mods/Emc4Mods.apk                      (0644)
-- system_ext/etc/permissions/privapp-permissions-emc4mods.xml    (0644)
 - system_ext/etc/init/init.emc4mods.rc                           (0644)
 - system_ext/bin/emc4modsd                                       (0755)  ← native ELF
 - system_ext/bin/emc4modsd.sh                                    (0755)  ← skrip kontrol
 - system_ext/lib64/libemc4native.so                              (0644)
 
-Catatan path: daemon pindah dari system_ext/xbin ke system_ext/bin.
+Jangan salin APK Emc-4 Mods. UI ditanam ke Settings.apk pada langkah 5.
+
 Binary native dipakai supaya seclabel u:r:emc4modsd:s0 dan domain transition
-bekerja. Skrip shell saja akan dieksekusi lewat /system/bin/sh (shell_exec)
-sehingga domain kustom tidak aktif.
+bekerja. Skrip shell saja akan dieksekusi lewat /system/bin/sh (shell_exec).
 
 ------------------------------------------------------------------------
 2. TAMBAHKAN BARIS KE config/system_ext_file_contexts
 ------------------------------------------------------------------------
-Format ROM ini memakai prefix /system_ext/...  (lihat file asli hasil DNA).
+Format ROM ini memakai prefix /system_ext/...
 
-/system_ext/priv-app/Emc4Mods(/.*)?                                  u:object_r:system_file:s0
-/system_ext/etc/permissions/privapp-permissions-emc4mods\.xml        u:object_r:system_file:s0
 /system_ext/etc/init/init\.emc4mods\.rc                              u:object_r:system_file:s0
 /system_ext/bin/emc4modsd                                           u:object_r:emc4modsd_exec:s0
 /system_ext/bin/emc4modsd\.sh                                       u:object_r:system_file:s0
@@ -50,9 +48,6 @@ Salinan siap tempel: selinux/system_ext_file_contexts.append
 ------------------------------------------------------------------------
 Format ROM ini TANPA slash di depan, prefix system_ext/...
 
-system_ext/priv-app/Emc4Mods 0 0 0755
-system_ext/priv-app/Emc4Mods/Emc4Mods.apk 0 0 0644
-system_ext/etc/permissions/privapp-permissions-emc4mods.xml 0 0 0644
 system_ext/etc/init/init.emc4mods.rc 0 0 0644
 system_ext/bin/emc4modsd 0 2000 0755
 system_ext/bin/emc4modsd.sh 0 2000 0755
@@ -65,15 +60,14 @@ Salinan siap tempel: selinux/system_ext_fs_config.append
 ------------------------------------------------------------------------
 - Gabungkan seluruh isi selinux/emc4mods.cil ke
   system_ext/etc/selinux/system_ext_sepolicy.cil
-- Domain emc4modsd sekarang masuk coredomain, punya aturan tulis
-  emc4_data_file, sysfs baterai/thermal/xm_power, dan transisi init.
-- Mode permissive DIHAPUS. Jangan tambahkan kembali kecuali sedang debug.
+- Settings.apk berjalan sebagai sharedUserId android.uid.system → domain
+  system_app. CIL memberi system_app izin tulis /data/system/emc4_mods/.
+- Domain emc4modsd masuk coredomain, bisa tulis emc4_data_file dan sysfs.
+- Mode permissive DIHAPUS.
 - WAJIB kompilasi ulang odm/etc/selinux/precompiled_sepolicy (policy v30).
-  Jika precompiled_sepolicy lama dibiarkan, tipe baru tidak akan dikenali
-  dan daemon/init bisa gagal atau bootloop.
 
 Data dir /data/system/emc4_mods di-chcon ke u:object_r:emc4_data_file:s0
-oleh init.emc4mods.rc (plat_file_contexts biasanya tidak ikut DNA system_ext).
+oleh init.emc4mods.rc.
 
 ------------------------------------------------------------------------
 5. COREPATCH + PATCH FRAMEWORK / SERVICES / SETTINGS / SYSTEMUI
@@ -81,44 +75,35 @@ oleh init.emc4mods.rc (plat_file_contexts biasanya tidak ikut DNA system_ext).
 Settings.apk dan MiuiSystemUI.apk bawaan sudah gagal cek digest v3.
 Setiap edit APK sistem akan gagal lagi tanpa CorePatch.
 
-Dari folder patches/ di zip ini:
-
   bash patches/apply_dna_patches.sh /path/ke/hasil_unpack_DNA
 
 Urutan internal:
   a) framework.jar  — suntik emc4.Emc4Bootstrap + Instrumentation.callApplicationOnCreate
-  b) services.jar   — CorePatch (compareSignatures/verifySignatures) + FLAG_SECURE
-  c) Settings.apk   — header homepage
+  b) services.jar   — CorePatch + FLAG_SECURE
+  c) Settings.apk   — header homepage + fragment UI Emc-4 Mods
   d) MiuiSystemUI   — Privacy Dot + HyperIsland
-
-Jika ingin manual:
 
 Settings homepage (WAJIB, IA_SETTINGS tidak dipakai HyperOS):
   File: res/xml/settings_headers.xml
-  Tambah header dengan android:id nyata (bukan -1), title "Emc-4 Mods",
-  intent ke id.yans.emc4mods / id.yans.emc4mods.MainActivity
-  Lihat patches/Settings/README.txt
+  Header android:id="@id/emc4_mods_entry" (bukan -1), title "Emc-4 Mods"
+  android:fragment="com.android.settings.emc4.Emc4ModsDashboardFragment"
+  BUKAN intent ke paket lain.
 
-SystemUI:
-  MiuiPrivacyFlaresDotController.show(...) early-return jika Hide Privacy Dot ON
-  DynamicIslandController / media island membaca persist.sys.emc4.island_*
+Fragment Settings menulis /data/system/emc4_mods/config.json.
+emc4modsd + libemc4native.so membaca file yang sama.
 
 ------------------------------------------------------------------------
 6. HAPUS ARTEFAK LAMA SETELAH EDIT JAR/APK
 ------------------------------------------------------------------------
-Jika framework.jar atau services.jar berubah, HAPUS:
+HAPUS:
 - system/framework/arm64/boot-framework.art
 - system/framework/arm64/boot-framework.oat
 - system/framework/arm64/boot-framework.vdex
 - services.jar.prof
-- framework.jar.fsv_meta
-- services.jar.fsv_meta
+- framework.jar.fsv_meta / services.jar.fsv_meta
 - Settings.apk.fsv_meta / MiuiSystemUI.apk.fsv_meta jika ada
 
 Skrip: bash patches/cleanup_odex.sh /path/ke/hasil_unpack_DNA
-
-Jika fs-verity/.fsv_meta dibiarkan, verifikasi bisa gagal atau kode lama tetap dipakai
-(jitter / fitur tidak aktif).
 
 ------------------------------------------------------------------------
 7. REPACK & FLASH — URUTAN TES PERTAMA
@@ -127,15 +112,17 @@ Jika fs-verity/.fsv_meta dibiarkan, verifikasi bisa gagal atau kode lama tetap d
 2. Pastikan boot sampai launcher (tidak bootloop).
 3. adb shell getenforce   → Enforcing
 4. adb shell ps -AZ | grep emc4   → domain emc4modsd, path /system_ext/bin/emc4modsd
-5. Buka Settings → cari header "Emc-4 Mods"
-6. Buka app: badge ROOTLESS, daemon hidup
+5. Buka Settings → header "Emc-4 Mods" → halaman toggle native
+6. Ubah satu toggle, cek /data/system/emc4_mods/config.json ikut berubah
 7. Baru nyalakan toggle Phase B/C satu per satu
 
+Tidak ada ikon aplikasi Emc-4 Mods di launcher. Itu disengaja.
+
 Jangan klaim Strong Integrity tanpa keybox.xml yang valid.
-FuseHide saat ini best-effort di proses aplikasi; MediaProvider belum di-patch.
+FuseHide saat ini best-effort; MediaProvider belum di-patch.
 
 ------------------------------------------------------------------------
 8. FALLBACK KSU
 ------------------------------------------------------------------------
-Zip Emc4Mods-v2.1.0-phaseBC.zip tetap tersedia untuk tes cepat dengan KernelSU.
-Itu opsional. Target utama tetap Inside-ROM non-root.
+Zip Emc4Mods-v2.2.0-settings.zip opsional untuk daemon di KernelSU.
+UI tetap di Settings.apk setelah patch. Target utama: Inside-ROM non-root.

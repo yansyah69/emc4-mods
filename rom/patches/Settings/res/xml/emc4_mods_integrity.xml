@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="Integrity &amp; Spoof">
+
+    <Preference
+        android:key="emc4_keybox_slot"
+        android:summary="Strong Integrity tidak diklaim tanpa keybox valid"
+        android:title="Slot keybox" />
+
+    <Preference
+        android:key="emc4_import_keybox"
+        android:summary="Letakkan file di /data/system/emc4_mods/keybox.xml"
+        android:title="Cara isi keybox" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="strong_integrity_enabled"
+        android:summary="Aktifkan jalur attestasi native. Tetap butuh keybox.xml asli."
+        android:title="Native attestation hook" />
+
+    <SwitchPreference
+        android:defaultValue="false"
+        android:key="device_spoof_enabled"
+        android:title="Device spoof" />
+
+    <EditTextPreference android:key="device_spoof_brand" android:title="Brand" />
+    <EditTextPreference android:key="device_spoof_manufacturer" android:title="Manufacturer" />
+    <EditTextPreference android:key="device_spoof_model" android:title="Model" />
+    <EditTextPreference android:key="device_spoof_device" android:title="Device" />
+    <EditTextPreference android:key="device_spoof_fingerprint" android:title="Fingerprint" />
+    <EditTextPreference
+        android:key="device_spoof_target_apps"
+        android:summary="Package target, pisahkan dengan koma. Kosong = semua app ter-hook."
+        android:title="App target spoof" />
+</PreferenceScreen>

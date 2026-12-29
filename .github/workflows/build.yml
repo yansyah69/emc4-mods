@@ -11,7 +11,7 @@ on:
       version_tag:
         description: "Release version tag for packaged archives"
         required: false
-        default: "v2.1.0-phaseBC"
+        default: "v2.2.0-settings"
 
 jobs:
   build:
@@ -34,54 +34,59 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
+      - name: Install apktool
+        run: |
+          curl -fsSL -o /tmp/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
 
       - name: Build native daemon and libemc4native
         run: |
-          chmod +x scripts/build_native.sh
+          chmod +x scripts/build_native.sh scripts/build_settings_smali.sh
           ./scripts/build_native.sh
+          APKTOOL_JAR=/tmp/apktool.jar ./scripts/build_settings_smali.sh
 
-      - name: Build Release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
-
-      - name: Validate shell scripts
+      - name: Validate scripts
         run: |
           bash -n module/bin/emc4modsd module/bin/emc4modsd.sh rom/system_ext/bin/emc4modsd.sh \
             module/service.sh module/customize.sh scripts/package_module.sh scripts/build_native.sh \
-            rom/patches/apply_dna_patches.sh rom/patches/cleanup_odex.sh
+            scripts/build_settings_smali.sh rom/patches/apply_dna_patches.sh rom/patches/cleanup_odex.sh
           shellcheck -S warning module/bin/emc4modsd module/bin/emc4modsd.sh \
             rom/system_ext/bin/emc4modsd.sh module/service.sh module/customize.sh \
-            scripts/package_module.sh scripts/build_native.sh \
+            scripts/package_module.sh scripts/build_native.sh scripts/build_settings_smali.sh \
             rom/patches/apply_dna_patches.sh rom/patches/cleanup_odex.sh
           python3 -m py_compile rom/patches/common/smali_patch.py \
             rom/patches/framework/apply_framework.py rom/patches/services/apply_services.py \
             rom/patches/Settings/apply_settings.py rom/patches/SystemUI/apply_systemui.py
 
-      - name: Package KernelSU Module & Inside-ROM Archives
+      - name: Package Inside-ROM & optional KSU archives
         env:
-          VERSION_TAG: ${{ github.event.inputs.version_tag || 'v2.1.0-phaseBC' }}
+          VERSION_TAG: ${{ github.event.inputs.version_tag || 'v2.2.0-settings' }}
         run: |
           chmod +x scripts/package_module.sh
-          ./scripts/package_module.sh "app/build/outputs/apk/release/app-release.apk" "$VERSION_TAG"
+          ./scripts/package_module.sh "$VERSION_TAG"
 
       - name: Verify packaged zip contents
         env:
-          VERSION_TAG: ${{ github.event.inputs.version_tag || 'v2.1.0-phaseBC' }}
+          VERSION_TAG: ${{ github.event.inputs.version_tag || 'v2.2.0-settings' }}
         run: |
           KSU_ZIP="dist/Emc4Mods-${VERSION_TAG}.zip"
           ROM_ZIP="dist/Emc4Mods-InsideROM-${VERSION_TAG}.zip"
           ls -lh dist/
           unzip -l "$KSU_ZIP"
-          for entry in "module.prop" "customize.sh" "service.sh" "bin/emc4modsd" "bin/emc4modsd.sh" "system/system_ext/priv-app/Emc4Mods/Emc4Mods.apk" "system/system_ext/etc/permissions/privapp-permissions-emc4mods.xml" "system/system_ext/lib64/libemc4native.so"; do
+          for entry in "module.prop" "customize.sh" "service.sh" "bin/emc4modsd" "bin/emc4modsd.sh" "system/system_ext/lib64/libemc4native.so"; do
             unzip -l "$KSU_ZIP" | grep -q "$entry" || { echo "Missing $entry in $KSU_ZIP"; exit 1; }
           done
+          if unzip -l "$KSU_ZIP" | grep -q "Emc4Mods.apk"; then
+            echo "KSU zip must not ship a separate Emc4Mods APK"
+            exit 1
+          fi
           unzip -l "$ROM_ZIP"
-          for entry in "system_ext/priv-app/Emc4Mods/Emc4Mods.apk" "system_ext/etc/permissions/privapp-permissions-emc4mods.xml" "system_ext/etc/init/init.emc4mods.rc" "system_ext/bin/emc4modsd" "system_ext/bin/emc4modsd.sh" "system_ext/lib64/libemc4native.so" "selinux/emc4mods.cil" "selinux/system_ext_file_contexts.append" "selinux/system_ext_fs_config.append" "DNA_INSTALL_GUIDE.txt" "patches/apply_dna_patches.sh" "patches/Settings/apply_settings.py" "patches/SystemUI/apply_systemui.py" "patches/framework/apply_framework.py" "patches/services/apply_services.py"; do
+          for entry in "system_ext/etc/init/init.emc4mods.rc" "system_ext/bin/emc4modsd" "system_ext/bin/emc4modsd.sh" "system_ext/lib64/libemc4native.so" "selinux/emc4mods.cil" "selinux/system_ext_file_contexts.append" "selinux/system_ext_fs_config.append" "DNA_INSTALL_GUIDE.txt" "patches/apply_dna_patches.sh" "patches/Settings/apply_settings.py" "patches/Settings/smali/com/android/settings/emc4/Emc4ModsDashboardFragment.smali" "patches/Settings/res/xml/emc4_mods_dashboard.xml" "patches/SystemUI/apply_systemui.py" "patches/framework/apply_framework.py" "patches/services/apply_services.py"; do
             unzip -l "$ROM_ZIP" | grep -q "$entry" || { echo "Missing $entry in $ROM_ZIP"; exit 1; }
           done
+          if unzip -l "$ROM_ZIP" | grep -Eq "Emc4Mods.apk|priv-app/Emc4Mods|privapp-permissions-emc4mods"; then
+            echo "Inside-ROM zip must not ship a separate Emc-4 Mods application"
+            exit 1
+          fi
           if unzip -l "$ROM_ZIP" | grep -q "system_ext/xbin/emc4modsd"; then
             echo "Daemon must not ship under system_ext/xbin"
             exit 1
