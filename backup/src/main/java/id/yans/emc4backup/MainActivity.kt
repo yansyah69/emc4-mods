@@ -18,11 +18,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.yans.emc4backup.data.AppCatalog
 import id.yans.emc4backup.data.AppLog
 import id.yans.emc4backup.data.BackupArchive
@@ -63,8 +66,12 @@ class MainActivity : ComponentActivity() {
                     keyColor = Color(0xFF3482FF)
                 )
             }
-            MiuixTheme(controller = controller) {
-                BackupRoot(onNeedNotifyPermission = { requestNotifyPermission() })
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides (this as NavigationEventDispatcherOwner)
+            ) {
+                MiuixTheme(controller = controller) {
+                    BackupRoot(onNeedNotifyPermission = { requestNotifyPermission() })
+                }
             }
         }
     }
